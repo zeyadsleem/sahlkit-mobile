@@ -7,6 +7,7 @@
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
     "effect": "^4.2.2",
+    "evlog": "2.41.0",
     "hono": "^5.0.5"
   },
   "devDependencies": {
