@@ -132,10 +132,14 @@ test("RTL/LTR: no physical direction utilities (logical layout only)", () => {
 // Brand tokens are parsed from the real tailwind config; the neutral /
 // amber / emerald / red scales are Tailwind's defaults (the app does not
 // override them — if it ever does, update this map with the config).
+// Brand tokens live in identity.json (per-project identity, docs/identity.md);
+// tailwind.config.js reads them from there.
 const tailwind = read("apps/mobile/tailwind.config.js");
-const brand = tailwind.match(/DEFAULT:\s*"(#[0-9a-f]{6})"/i)?.[1];
-const brandDark = tailwind.match(/dark:\s*"(#[0-9a-f]{6})"/i)?.[1];
-assert.ok(brand && brandDark, "brand tokens not found in tailwind.config.js");
+const identity = JSON.parse(read("apps/mobile/src/lib/identity.json"));
+const brand = identity.primary;
+const brandDark = identity.primaryDark;
+assert.ok(brand && brandDark, "brand tokens not found in identity.json");
+assert.ok(tailwind.includes("identity.json"), "tailwind must read identity.json");
 
 const PALETTE = {
   white: "#ffffff",
