@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Typecheck, test, Expo export
+    name: Check, test, wrangler dry-run, Expo export, gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -23,17 +23,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          fetch-depth: 0
 
-      - name: Enable pnpm via Corepack
-        run: corepack enable
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1.23.1
+        with:
+          node-version: "24"
+          cache: true
 
-      - name: Install dependencies (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+      - name: Check architecture
+        run: pnpm run check:arch
 
       - name: Typecheck
         run: pnpm run typecheck
@@ -41,5 +41,22 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Expo export
-        run: pnpm run export:mobile
+      - name: Wrangler dry-run
+        run: pnpm --dir apps/api exec wrangler deploy --dry-run
+
+      - name: Optimize assets
+        run: pnpm run optimize:assets
+
+      - name: Check assets
+        run: pnpm run check:assets
+
+      - name: Expo export (Android)
+        run: pnpm --dir apps/mobile exec expo export --platform android
+
+      - name: Check assets after Expo export
+        run: pnpm run check:assets
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
