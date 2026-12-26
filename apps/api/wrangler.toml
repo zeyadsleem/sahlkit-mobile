@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Free Workers Logs (structured JSON from adapters/observability.ts).
+[observability]
+enabled = true
+
 # FAIL-CLOSED BY DEFAULT: deploying this file as-is can never open an
 # unauthenticated user. ENVIRONMENT=production and ALLOW_DEV_USER=false
 # ship as the defaults; protected routes require a real Better Auth

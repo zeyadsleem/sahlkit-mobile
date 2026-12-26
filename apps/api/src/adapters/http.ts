@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createAuth, getSessionUser, type Env, type SessionUser } from "./auth";
 import { d1Db } from "../infra/d1-db";
 import { router } from "./router";
+import { errorName, log } from "./observability";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -27,19 +28,36 @@ app.use("*", async (c, next) => {
   c.header("referrer-policy", "no-referrer");
   const started = Date.now();
   await next();
-  console.log(
-    JSON.stringify({
-      request_id: requestId,
-      method: c.req.method,
-      path: new URL(c.req.url).pathname,
-      status: c.res.status,
-      ms: Date.now() - started,
-    }),
-  );
+  const status = c.res.status;
+  log(status >= 500 ? "error" : status >= 400 ? "warn" : "info", {
+    event: "http.request",
+    request_id: requestId,
+    method: c.req.method,
+    path: new URL(c.req.url).pathname,
+    status,
+    ms: Date.now() - started,
+  });
+});
+
+app.onError((error, c) => {
+  log("error", {
+    event: "http.unhandled_error",
+    request_id: c.req.header("x-request-id") ?? undefined,
+    method: c.req.method,
+    path: new URL(c.req.url).pathname,
+    status: 500,
+    error_name: errorName(error),
+  });
+  return c.json({ error: "internal_error" }, 500);
 });
 
 app.get("/health", (c) =>
-  c.json({ ok: true, authEnabled: Boolean(c.env.BETTER_AUTH_SECRET) }),
+  c.json({
+    ok: true,
+    service: "sahlkit-mobile-api",
+    authEnabled: Boolean(c.env.BETTER_AUTH_SECRET),
+    time: new Date().toISOString(),
+  }),
 );
 
 /** Better Auth routes. Missing secret = declared 503, never a crash. */
