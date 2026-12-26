@@ -44,6 +44,20 @@ backs on device) with a fake transport:
 - **Gapless numbering**: 30 parallel creates get exactly 1..30; replaying
   an invoice id consumes no number. (Server side: 20 parallel creates
   get gapless 1..20 in `apps/api/test/invoices-sync.test.ts`.)
+- **Two devices, one shared server**
+  (`apps/api/test/two-device-payments.test.ts`, real `pushOps`/
+  `pullChanges` + two real local stores, same account): invoice 1000
+  synced to both; A records 600 offline (pending), B records 600 and
+  syncs first (accepted), A syncs and is **rejected** — A then shows
+  paid 600 (B's, accepted) / remaining 400, its own 600 retained as a
+  `rejected` audit row counted nowhere (month income included), server
+  holds exactly 1 payment; A pays the true remaining 400 and both
+  devices converge on paid-in-full. Unit companions in
+  `packages/sync-core/test/invoices.test.ts`: rejected 600 vs accepted
+  500 (balance from accepted only), optimistic-paid fallback to sent,
+  still-pending survival, pull reconciliation, v2->v3 migration
+  backfill, and cursor pagination (25 invoices 10/10/5, searched pages,
+  index column order + `EXPLAIN QUERY PLAN` uses the index).
 - **Arabic-first**: Arabic-Indic digits parse to minor units, EGP formats
   in `ar-EG`/`en-EG`, instant search ignores ة/ه and hamza variants.
 - **Notifications**: dedupe by key, unread count, mark-all-read,
@@ -115,6 +129,34 @@ EAS is paid. The commented-out optional job in `ci.yml` shows the
 `workflow_dispatch` + Android-emulator wiring if that trade-off changes.
 What CI gates instead is that the flows are structurally valid and every
 selector still exists — a renamed testID fails CI, not a manual run.
+
+### Emulator run: free path, and why it did not run in the agent VM
+
+The Android path is free (no account, no paid tier): Maestro CLI +
+Android SDK command-line tools + a system image + a local dev build.
+On a developer machine:
+
+```bash
+# JDK 17 + Android cmdline-tools, then:
+sdkmanager "platform-tools" "emulator" \
+  "system-images;android-35;google_apis;x86_64"
+avdmanager create avd -n sahlkit -k "system-images;android-35;google_apis;x86_64"
+emulator -avd sahlkit &            # needs KVM (Linux) / Hypervisor (macOS)
+curl -Ls "https://get.maestro.mobile.dev" | bash
+pnpm --filter @sahlkit/mobile exec expo run:android   # dev build, not Expo Go
+pnpm maestro
+```
+
+Verified 2026-12-26 in the agent VM that produced the rejected-payment
+fix: `maestro`, `adb`, `emulator`, `java` and `sdkmanager` are all
+absent, `ANDROID_HOME` is unset, and `/dev/kvm` does not exist — so an
+emulator cannot boot there at any price, and installing the SDK/JDK/
+system image (several GB) still would not yield a runnable emulator
+without hardware virtualization. iOS simulator requires macOS; EAS
+device E2E is a paid tier. Conclusion: Maestro stays a documented
+manual/local gate on a machine with KVM (or a physical Android phone +
+dev build); CI keeps the structural flow gate above. Do not claim a
+Maestro pass that did not happen.
 
 ### testID conventions
 

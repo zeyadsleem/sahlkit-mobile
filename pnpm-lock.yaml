@@ -54,6 +54,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261223.1
         version: 5.20261223.1
+      '@sahlkit/sync-core':
+        specifier: workspace:*
+        version: link:../../packages/sync-core
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12

@@ -372,8 +372,23 @@ export default function InvoicesScreen() {
   return (
     <View testID="screen-invoices" className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
       <FlashList
-        data={invoices.data ?? []}
+        data={invoices.data?.pages.flatMap((page) => page.items) ?? []}
         keyExtractor={(item) => item.id}
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (invoices.hasNextPage && !invoices.isFetchingNextPage) {
+            void invoices.fetchNextPage();
+          }
+        }}
+        ListFooterComponent={
+          invoices.isFetchingNextPage ? (
+            <View className="items-center py-4">
+              <AppText className="text-sm text-neutral-500 dark:text-neutral-400">
+                {t("loading")}
+              </AppText>
+            </View>
+          ) : null
+        }
         ListHeaderComponent={header}
         refreshControl={
           <RefreshControl

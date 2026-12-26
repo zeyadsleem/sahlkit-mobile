@@ -8,9 +8,10 @@ import {
   type SqlDb,
 } from "../src/index";
 
-function nodeDb(): SqlDb {
-  const raw = new DatabaseSync(":memory:");
+function nodeDb(existing?: DatabaseSync): SqlDb & { raw: DatabaseSync } {
+  const raw = existing ?? new DatabaseSync(":memory:");
   return {
+    raw,
     run(sql, params = []) {
       if (params.length === 0 && sql.includes(";")) {
         raw.exec(sql);
@@ -351,5 +352,306 @@ describe("sync verdicts land on local invoices", () => {
     // Stale pull (older version, lower paid) never overwrites.
     store.applyPull([{ ...change, serverSeq: 7, version: 1, paidMinor: 0 }]);
     expect(store.getInvoice(invoice.id, NOW)?.paidMinor).toBe(30_000);
+  });
+});
+
+describe("server-rejected payments (multi-device overpay)", () => {
+  it("rejected 600 vs accepted 500: balance recomputed from accepted only", () => {
+    const invoice = sentInvoice(1); // total 1000.00
+    store.recordPayment({
+      id: "pay_a", idempotencyKey: "op_pay_a", invoiceId: invoice.id,
+      amountMinor: 60_000, now: NOW, timeZone: "Africa/Cairo",
+    });
+    expect(store.getInvoice(invoice.id, NOW)?.paidMinor).toBe(60_000);
+    // Another device's 500 was accepted first; the server rejects ours
+    // and reports the accepted total. MAX() would keep showing 600.
+    const verdict = {
+      opId: "op_pay_a", entityId: invoice.id, outcome: "rejected" as const,
+      status: "sent" as const, version: 3, serverSeq: 9,
+      invoiceNumber: 1, totalMinor: 100_000, paidMinor: 50_000,
+    };
+    store.applyPushResults([verdict], NOW);
+    const after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.paidMinor).toBe(50_000);
+    expect(after.serverPaidMinor).toBe(50_000);
+    expect(after.pendingPaymentsMinor).toBe(0);
+    expect(after.rejectedPaymentsMinor).toBe(60_000);
+    expect(after.remainingMinor).toBe(50_000);
+    expect(after.status).toBe("sent");
+    // Retained audit row, counted nowhere (dashboard income included).
+    const payments = store.listPayments(invoice.id);
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ id: "pay_a", status: "rejected" });
+    expect(
+      store.invoiceDashboard({ now: NOW, timeZone: "Africa/Cairo" })
+        .monthIncomeMinor,
+    ).toBe(0);
+    // Replayed verdict delivery is a no-op; replaying the payment key
+    // replays the rejection instead of counting it again.
+    store.applyPushResults([verdict], NOW);
+    expect(store.getInvoice(invoice.id, NOW)?.paidMinor).toBe(50_000);
+    expect(() =>
+      store.recordPayment({
+        id: "pay_a2", idempotencyKey: "op_pay_a", invoiceId: invoice.id,
+        amountMinor: 60_000, now: NOW,
+      }),
+    ).toThrow(PaymentRejectedError);
+    // The true remaining is payable with a fresh key.
+    store.recordPayment({
+      id: "pay_c", idempotencyKey: "op_pay_c", invoiceId: invoice.id,
+      amountMinor: 50_000, now: NOW,
+    });
+    const paid = store.getInvoice(invoice.id, NOW)!;
+    expect(paid.paidMinor).toBe(100_000);
+    expect(paid.status).toBe("paid");
+  });
+
+  it("optimistic full payment rejected: paid falls back to sent + true remaining", () => {
+    const invoice = sentInvoice(1);
+    store.recordPayment({
+      id: "pay_a", idempotencyKey: "op_pay_a", invoiceId: invoice.id,
+      amountMinor: 100_000, now: NOW,
+    });
+    expect(store.getInvoice(invoice.id, NOW)?.status).toBe("paid");
+    store.applyPushResults(
+      [{
+        opId: "op_pay_a", entityId: invoice.id, outcome: "rejected",
+        status: "sent", version: 3, serverSeq: 9,
+        invoiceNumber: 1, totalMinor: 100_000, paidMinor: 60_000,
+      }],
+      NOW,
+    );
+    const after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.status).toBe("sent");
+    expect(after.paidMinor).toBe(60_000);
+    expect(after.remainingMinor).toBe(40_000);
+  });
+
+  it("still-pending payments survive a rejection; accepted never double-counts", () => {
+    const invoice = sentInvoice(1);
+    store.recordPayment({
+      id: "pay_a", idempotencyKey: "op_pay_a", invoiceId: invoice.id,
+      amountMinor: 60_000, now: NOW, timeZone: "Africa/Cairo",
+    });
+    store.recordPayment({
+      id: "pay_b", idempotencyKey: "op_pay_b", invoiceId: invoice.id,
+      amountMinor: 40_000, now: NOW, timeZone: "Africa/Cairo",
+    });
+    // First rejected (other device paid 600), second still undecided:
+    // paid = accepted 600 + pending 400.
+    store.applyPushResults(
+      [{
+        opId: "op_pay_a", entityId: invoice.id, outcome: "rejected",
+        status: "sent", version: 3, serverSeq: 9,
+        invoiceNumber: 1, totalMinor: 100_000, paidMinor: 60_000,
+      }],
+      NOW,
+    );
+    let after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.paidMinor).toBe(100_000);
+    expect(after.pendingPaymentsMinor).toBe(40_000);
+    // Second accepted: baseline becomes 1000, pending empties — the
+    // accepted row is inside the baseline, never added a second time.
+    store.applyPushResults(
+      [{
+        opId: "op_pay_b", entityId: invoice.id, outcome: "applied",
+        status: "paid", version: 4, serverSeq: 10,
+        invoiceNumber: 1, totalMinor: 100_000, paidMinor: 100_000,
+      }],
+      NOW,
+    );
+    after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.paidMinor).toBe(100_000);
+    expect(after.serverPaidMinor).toBe(100_000);
+    expect(after.status).toBe("paid");
+    expect(store.listPayments(invoice.id).map((p) => p.status)).toEqual([
+      "rejected",
+      "accepted",
+    ]);
+    // Income counts only this device's accepted 400.
+    expect(
+      store.invoiceDashboard({ now: NOW, timeZone: "Africa/Cairo" })
+        .monthIncomeMinor,
+    ).toBe(40_000);
+  });
+
+  it("pull of another device's payment keeps pending, excludes rejected", () => {
+    const invoice = sentInvoice(1);
+    store.recordPayment({
+      id: "pay_a", idempotencyKey: "op_pay_a", invoiceId: invoice.id,
+      amountMinor: 60_000, now: NOW,
+    });
+    store.applyPull([{
+      serverSeq: 9, entity: "invoice", entityId: invoice.id,
+      status: "sent", version: 3, tombstone: false, updatedAt: NOW,
+      clientId: "cl_1", clientName: "شركة الأمل", clientPhone: "01001234567",
+      invoiceNumber: 1,
+      lines: [{ description: "خدمة تصميم", qtyMilli: 1000, unitPriceMinor: 100_000 }],
+      discountBps: 0, taxBps: 0, subtotalMinor: 100_000, discountMinor: 0,
+      taxMinor: 0, totalMinor: 100_000, paidMinor: 50_000,
+      dueDay: "2026-12-30", currency: "EGP",
+    }]);
+    // Accepted 500 (other device) + pending 600 (ours, undecided).
+    let after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.serverPaidMinor).toBe(50_000);
+    expect(after.paidMinor).toBe(110_000);
+    expect(after.remainingMinor).toBe(0);
+    // Our verdict then rejects it: back to the accepted truth exactly.
+    store.applyPushResults(
+      [{
+        opId: "op_pay_a", entityId: invoice.id, outcome: "rejected",
+        status: "sent", version: 3, serverSeq: 9,
+        invoiceNumber: 1, totalMinor: 100_000, paidMinor: 50_000,
+      }],
+      NOW,
+    );
+    after = store.getInvoice(invoice.id, NOW)!;
+    expect(after.paidMinor).toBe(50_000);
+    expect(after.remainingMinor).toBe(50_000);
+    expect(after.status).toBe("sent");
+  });
+});
+
+describe("invoice list cursor pagination", () => {
+  it("25 invoices page 10/10/5 with no duplicates or skips, ties included", () => {
+    for (let n = 1; n <= 25; n += 1) {
+      // Same created_at for a block of five: the id tiebreak must hold.
+      createInvoice(n, n > 20 ? { now: NOW + 21 } : {});
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    const sizes: number[] = [];
+    do {
+      const page = store.listInvoicesPage({ limit: 10, cursor, now: NOW });
+      sizes.push(page.items.length);
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(sizes).toEqual([10, 10, 5]);
+    expect(new Set(seen).size).toBe(25);
+    expect(seen[0]).toBe("inv_25"); // newest first
+    expect(seen[24]).toBe("inv_1");
+    expect(() => store.listInvoicesPage({ limit: 0 })).toThrow(RangeError);
+    expect(() => store.listInvoicesPage({ limit: 201 })).toThrow(RangeError);
+    expect(() => store.listInvoicesPage({ cursor: "nope" })).toThrow(RangeError);
+  });
+
+  it("searched pages fill from indexed batches without dup/skip", () => {
+    for (let n = 1; n <= 12; n += 1) createInvoice(n);
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = store.listInvoicesPage({
+        search: "خدمه تصميم", limit: 5, cursor, now: NOW,
+      });
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(seen).toHaveLength(12);
+    expect(new Set(seen).size).toBe(12);
+  });
+
+  it("pagination index exists with the cursor column order", () => {
+    const db = nodeDb();
+    const fresh = createLocalStore(db);
+    fresh.init();
+    const cols = db.raw
+      .prepare("PRAGMA index_info(invoices_owner_created_idx)")
+      .all() as { name: string }[];
+    expect(cols.map((c) => c.name)).toEqual([
+      "owner_id",
+      "tombstone",
+      "created_at",
+      "id",
+    ]);
+    const plan = db.raw
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT * FROM invoices
+         WHERE owner_id = 'local' AND tombstone = 0
+           AND (created_at < 1 OR (created_at = 1 AND id < 'x'))
+         ORDER BY created_at DESC, id DESC LIMIT 51`,
+      )
+      .all() as { detail: string }[];
+    expect(plan.some((r) => r.detail.includes("invoices_owner_created_idx"))).toBe(true);
+  });
+});
+
+describe("v2 -> v3 payment-status migration", () => {
+  it("legacy payments backfill accepted/pending; displayed paid preserved", () => {
+    const raw = new DatabaseSync(":memory:");
+    // Pre-v3 shape: no payments.status, no invoices.server_paid_minor.
+    raw.exec(`
+      CREATE TABLE invoices (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
+        client_id TEXT NOT NULL, local_number INTEGER NOT NULL,
+        server_number INTEGER, status TEXT NOT NULL DEFAULT 'draft',
+        lines_json TEXT NOT NULL, discount_bps INTEGER NOT NULL DEFAULT 0,
+        tax_bps INTEGER NOT NULL DEFAULT 0, subtotal_minor INTEGER NOT NULL,
+        discount_minor INTEGER NOT NULL DEFAULT 0,
+        tax_minor INTEGER NOT NULL DEFAULT 0,
+        total_minor INTEGER NOT NULL, paid_minor INTEGER NOT NULL DEFAULT 0,
+        due_day TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'EGP',
+        search_key TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 0,
+        tombstone INTEGER NOT NULL DEFAULT 0,
+        server_seq INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        UNIQUE(owner_id, local_number)
+      );
+      CREATE TABLE payments (
+        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
+        invoice_id TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+        method TEXT NOT NULL DEFAULT 'cash', idempotency_key TEXT NOT NULL,
+        day_key TEXT NOT NULL, month_key TEXT NOT NULL,
+        created_at INTEGER NOT NULL, UNIQUE(owner_id, idempotency_key)
+      );
+      CREATE TABLE outbox (
+        op_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
+        type TEXT NOT NULL, entity_id TEXT NOT NULL,
+        base_version INTEGER NOT NULL, payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at INTEGER NOT NULL DEFAULT 0,
+        lease_until INTEGER NOT NULL DEFAULT 0,
+        claim_owner TEXT, created_at INTEGER NOT NULL
+      );
+      INSERT INTO invoices (id, owner_id, client_id, local_number, status,
+        lines_json, subtotal_minor, total_minor, paid_minor, due_day,
+        created_at, updated_at)
+      VALUES ('inv_old', 'local', 'cl_1', 1, 'paid', '[]', 100000, 100000,
+        100000, '2026-12-30', ${NOW}, ${NOW});
+      INSERT INTO payments VALUES
+        ('pay_done', 'local', 'inv_old', 60000, 'cash', 'op_done',
+         '2026-12-25', '2026-12', ${NOW}),
+        ('pay_wait', 'local', 'inv_old', 40000, 'cash', 'op_wait',
+         '2026-12-25', '2026-12', ${NOW});
+      INSERT INTO outbox (op_id, owner_id, type, entity_id, base_version,
+        payload_json, created_at)
+      VALUES ('op_wait', 'local', 'invoice.pay', 'inv_old', 2, '{}', ${NOW});
+      PRAGMA user_version = 2;
+    `);
+    const migrated = createLocalStore(nodeDb(raw));
+    migrated.init();
+    const invoice = migrated.getInvoice("inv_old", NOW)!;
+    expect(invoice.paidMinor).toBe(100_000); // display preserved
+    expect(invoice.serverPaidMinor).toBe(60_000);
+    expect(invoice.pendingPaymentsMinor).toBe(40_000);
+    expect(migrated.listPayments("inv_old").map((p) => p.status)).toEqual([
+      "accepted",
+      "pending",
+    ]);
+    // And the pending legacy payment can still be rejected cleanly.
+    migrated.applyPushResults(
+      [{
+        opId: "op_wait", entityId: "inv_old", outcome: "rejected",
+        status: "sent", version: 3, serverSeq: 9,
+        invoiceNumber: 1, totalMinor: 100_000, paidMinor: 60_000,
+      }],
+      NOW,
+    );
+    const after = migrated.getInvoice("inv_old", NOW)!;
+    expect(after.paidMinor).toBe(60_000);
+    expect(after.status).toBe("sent");
+    expect(after.remainingMinor).toBe(40_000);
   });
 });

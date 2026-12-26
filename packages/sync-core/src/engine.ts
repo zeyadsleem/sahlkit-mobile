@@ -57,7 +57,7 @@ export const OUTBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** Local SQLite schema version (PRAGMA user_version). Forward-only:
  *  a database written by a NEWER app version is refused loudly instead
  *  of being silently misread by an older build (docs/RELEASE.md). */
-export const LOCAL_SCHEMA_VERSION = 2;
+export const LOCAL_SCHEMA_VERSION = 3;
 
 /** Bounded exponential backoff with jitter, capped at 5 minutes. */
 export function backoffMs(attempt: number, jitter = Math.random()): number {
@@ -135,6 +135,40 @@ export function createLocalStore(db: SqlDb) {
   const inbox = createInboxLocal(db, () => ownerId);
   const invoicesLocal = createInvoicesLocal(db, () => ownerId, inbox);
 
+  /**
+   * Money invariant, recomputed in ONE statement after every verdict,
+   * pull, discard or purge that touches payments:
+   *   paid_minor = server_paid_minor + SUM(pending local payments)
+   * server_paid_minor is the server-accepted total (including payments
+   * accepted from other devices, which have no local row); accepted
+   * local rows are already inside it and are never added again;
+   * rejected rows are retained for audit and counted nowhere. Status
+   * follows the recomputed total both ways: an optimistic 'paid' whose
+   * payment is rejected falls back to 'sent' with the true remaining.
+   */
+  function recomputeInvoicePaid(invoiceId: string, now?: number): void {
+    db.run(
+      `UPDATE invoices
+       SET paid_minor = server_paid_minor + (
+             SELECT COALESCE(SUM(amount_minor), 0) FROM payments
+             WHERE owner_id = invoices.owner_id
+               AND invoice_id = invoices.id AND status = 'pending'),
+           status = CASE
+             WHEN status IN ('sent', 'paid') AND total_minor > 0
+               AND server_paid_minor + (
+                 SELECT COALESCE(SUM(amount_minor), 0) FROM payments
+                 WHERE owner_id = invoices.owner_id
+                   AND invoice_id = invoices.id AND status = 'pending')
+                 >= total_minor
+               THEN 'paid'
+             WHEN status = 'paid' THEN 'sent'
+             ELSE status END,
+           updated_at = COALESCE(?, updated_at)
+       WHERE id = ? AND owner_id = ?`,
+      [now ?? null, invoiceId, ownerId],
+    );
+  }
+
   return {
     ...inbox,
     ...invoicesLocal,
@@ -143,18 +177,65 @@ export function createLocalStore(db: SqlDb) {
       db.run(INVOICE_DDL);
       // Guarded migration for databases created before owner isolation /
       // last_error existed (CREATE TABLE IF NOT EXISTS cannot add columns).
+      const added = new Set<string>();
       for (const [table, column, ddl] of [
         ["bookings", "owner_id", "ALTER TABLE bookings ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'"],
         ["outbox", "owner_id", "ALTER TABLE outbox ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'"],
         ["outbox", "last_error", "ALTER TABLE outbox ADD COLUMN last_error TEXT"],
         ["outbox", "retained_at", "ALTER TABLE outbox ADD COLUMN retained_at INTEGER"],
         ["outbox", "retain_until", "ALTER TABLE outbox ADD COLUMN retain_until INTEGER"],
+        // v3: payment verdicts (pending/accepted/rejected) + the
+        // server-accepted paid baseline they reconcile against.
+        ["invoices", "server_paid_minor", "ALTER TABLE invoices ADD COLUMN server_paid_minor INTEGER NOT NULL DEFAULT 0"],
+        ["payments", "status", "ALTER TABLE payments ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"],
       ] as const) {
         const cols = db.all<{ name: string }>(`PRAGMA table_info(${table})`);
-        if (!cols.some((c) => c.name === column)) db.run(ddl);
+        if (!cols.some((c) => c.name === column)) {
+          db.run(ddl);
+          added.add(`${table}.${column}`);
+        }
+      }
+      if (added.has("payments.status") || added.has("invoices.server_paid_minor")) {
+        // Backfill once, preserving the displayed paid_minor exactly:
+        // a legacy payment whose outbox op is gone was verdicted
+        // (accepted); one still queued is pending. server_paid_minor
+        // then takes whatever paid_minor the pending rows do not explain.
+        db.transaction(() => {
+          if (added.has("payments.status")) {
+            db.run(
+              `UPDATE payments SET status = 'accepted'
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM outbox
+                 WHERE outbox.op_id = payments.idempotency_key
+                   AND outbox.owner_id = payments.owner_id)`,
+            );
+          }
+          if (added.has("invoices.server_paid_minor")) {
+            db.run(
+              `UPDATE invoices SET server_paid_minor = MAX(0, paid_minor - (
+                 SELECT COALESCE(SUM(amount_minor), 0) FROM payments
+                 WHERE payments.owner_id = invoices.owner_id
+                   AND payments.invoice_id = invoices.id
+                   AND payments.status = 'pending'))`,
+            );
+          }
+        });
       }
       db.run(
+        "CREATE INDEX IF NOT EXISTS outbox_due_idx ON outbox(owner_id, status, next_attempt_at, created_at)",
+      );
+      db.run(
         "CREATE INDEX IF NOT EXISTS outbox_retained_idx ON outbox(owner_id, retain_until)",
+      );
+      db.run(
+        "CREATE INDEX IF NOT EXISTS bookings_owner_idx ON bookings(owner_id, tombstone, updated_at)",
+      );
+      // After the status migration above (see schema.ts note).
+      db.run(
+        "CREATE INDEX IF NOT EXISTS payments_owner_invoice_status_idx ON payments(owner_id, invoice_id, status)",
+      );
+      db.run(
+        "CREATE INDEX IF NOT EXISTS payments_owner_month_status_idx ON payments(owner_id, month_key, status)",
       );
       const ver = db.get<{ user_version: number }>("PRAGMA user_version");
       const found = ver?.user_version ?? 0;
@@ -284,10 +365,35 @@ export function createLocalStore(db: SqlDb) {
         );
         let purged = 0;
         for (const { owner_id: owner } of owners) {
+          // Expired payment ops are abandoned writes: mark their
+          // payments rejected (retained, uncounted) before deleting the
+          // ops, or the optimistic amount would count forever. For a
+          // non-active owner the rows are deleted below anyway; for the
+          // active owner the recompute restores the accepted balance.
+          const expiredPays = db.all<{ entity_id: string }>(
+            `SELECT entity_id FROM outbox
+             WHERE owner_id = ? AND type = 'invoice.pay'
+               AND retain_until IS NOT NULL AND retain_until < ?`,
+            [owner, now],
+          );
+          db.run(
+            `UPDATE payments SET status = 'rejected'
+             WHERE owner_id = ? AND status = 'pending'
+               AND idempotency_key IN (
+                 SELECT op_id FROM outbox
+                 WHERE owner_id = ? AND type = 'invoice.pay'
+                   AND retain_until IS NOT NULL AND retain_until < ?)`,
+            [owner, owner, now],
+          );
           purged += db.run(
             "DELETE FROM outbox WHERE owner_id = ? AND retain_until IS NOT NULL AND retain_until < ?",
             [owner, now],
           ).changes;
+          if (owner === ownerId) {
+            for (const { entity_id } of expiredPays) {
+              recomputeInvoicePaid(entity_id, now);
+            }
+          }
           if (owner === ownerId) continue;
           const left =
             db.get<{ n: number }>(
@@ -491,32 +597,93 @@ export function createLocalStore(db: SqlDb) {
             [r.opId],
           );
           db.run("DELETE FROM outbox WHERE op_id = ?", [r.opId]);
-          if (opRow?.type.startsWith("invoice.")) {
+          // A payment verdict is keyed by opId = idempotency_key. Look
+          // the row up even when the outbox op is already gone (replayed
+          // result delivery) so reconciliation is idempotent.
+          const payment = db.get<{
+            id: string;
+            invoice_id: string;
+            amount_minor: number;
+            status: string;
+          }>(
+            `SELECT id, invoice_id, amount_minor, status FROM payments
+             WHERE owner_id = ? AND idempotency_key = ?`,
+            [ownerId, r.opId],
+          );
+          if (opRow?.type.startsWith("invoice.") || payment) {
+            const invoiceId = payment?.invoice_id ?? r.entityId;
+            let acceptedAmount = 0;
+            if (payment && r.outcome === "rejected") {
+              // Multi-device overpay: another device's payment was
+              // accepted first. Mark (never delete) the local payment;
+              // the recompute below removes it from every total, so the
+              // balance shown is the server-accepted truth, not the
+              // optimistic local sum. Conditional transition: a payment
+              // already accepted can never be flipped by a stale result.
+              const marked = db.run(
+                `UPDATE payments SET status = 'rejected'
+                 WHERE id = ? AND owner_id = ? AND status = 'pending'`,
+                [payment.id, ownerId],
+              );
+              if (marked.changes === 1) {
+                inbox.notify({
+                  id: `ntf_${payment.id}_rejected`,
+                  dedupeKey: `payment-rejected:${payment.id}`,
+                  category: "payment",
+                  title: "دفعة اترفضت ومش محسوبة",
+                  body:
+                    "الخادم رفض الدفعة (غالبًا اتسجلت دفعة من جهاز تاني الأول)، " +
+                    "والمتبقي اتحسب من المقبول فقط.",
+                  now,
+                });
+              }
+            } else if (
+              payment &&
+              (r.outcome === "applied" || r.outcome === "duplicate")
+            ) {
+              const marked = db.run(
+                `UPDATE payments SET status = 'accepted'
+                 WHERE id = ? AND owner_id = ? AND status IN ('pending', 'rejected')`,
+                [payment.id, ownerId],
+              );
+              if (marked.changes === 1) acceptedAmount = payment.amount_minor;
+            }
             // Server verdict for an invoice op: fill in the final number
-            // and money state. paid_minor only ever moves forward (MAX),
-            // so a stale result cannot un-pay a newer local payment.
+            // and the server-accepted paid baseline. The baseline only
+            // moves at the verdict's version (a stale result cannot
+            // regress a newer pull), and paid_minor is then RECOMPUTED
+            // as accepted + still-pending — never MAX(), which kept a
+            // rejected optimistic payment counted forever.
             db.run(
               `UPDATE invoices
                SET status = CASE
-                     -- Status only advances (draft -> sent -> paid): a
-                     -- late create verdict must not regress a local send.
-                     WHEN status = 'paid' OR ? = 'paid' THEN 'paid'
-                     WHEN status = 'sent' OR ? = 'sent' THEN 'sent'
+                     -- Status only advances here (draft -> sent); the
+                     -- paid/sent money state is recomputed below, both
+                     -- ways, from the accepted total.
+                     WHEN status = 'draft' AND ? IN ('sent', 'paid') THEN 'sent'
                      ELSE status END,
                    server_number = COALESCE(?, server_number),
-                   paid_minor = MAX(paid_minor, COALESCE(?, paid_minor)),
+                   server_paid_minor = CASE
+                     WHEN ? IS NOT NULL AND ? >= version THEN ?
+                     WHEN ? > 0 THEN server_paid_minor + ?
+                     ELSE server_paid_minor END,
                    version = MAX(version, ?),
                    server_seq = MAX(server_seq, ?),
                    updated_at = ?
                WHERE id = ? AND owner_id = ?`,
               [
-                r.status, r.status,
+                r.status,
                 r.invoiceNumber ?? null,
-                r.paidMinor ?? null,
+                r.paidMinor ?? null, r.version, r.paidMinor ?? null,
+                // Fallback only when the verdict carries no paidMinor:
+                // a newly accepted payment joins the accepted baseline.
+                r.paidMinor == null ? acceptedAmount : 0,
+                r.paidMinor == null ? acceptedAmount : 0,
                 r.version, r.serverSeq, now,
-                r.entityId, ownerId,
+                invoiceId, ownerId,
               ],
             );
+            recomputeInvoicePaid(invoiceId, now);
             continue;
           }
           if (opRow?.type === "client.upsert") {
@@ -580,8 +747,8 @@ export function createLocalStore(db: SqlDb) {
      */
     discardFailed(): number {
       return db.transaction(() => {
-        const rows = db.all<{ op_id: string; entity_id: string }>(
-          "SELECT op_id, entity_id FROM outbox WHERE owner_id = ? AND retained_at IS NULL AND status = 'failed'",
+        const rows = db.all<{ op_id: string; entity_id: string; type: string }>(
+          "SELECT op_id, entity_id, type FROM outbox WHERE owner_id = ? AND retained_at IS NULL AND status = 'failed'",
           [ownerId],
         );
         for (const r of rows) {
@@ -591,6 +758,17 @@ export function createLocalStore(db: SqlDb) {
              WHERE id = ? AND owner_id = ? AND status = 'pending'`,
             [r.entity_id, ownerId],
           );
+          if (r.type === "invoice.pay") {
+            // Discarding the op abandons the payment: mark it rejected
+            // (retained, uncounted) and recompute, or its optimistic
+            // amount would stay in paid_minor forever with no verdict.
+            db.run(
+              `UPDATE payments SET status = 'rejected'
+               WHERE owner_id = ? AND idempotency_key = ? AND status = 'pending'`,
+              [ownerId, r.op_id],
+            );
+            recomputeInvoicePaid(r.entity_id);
+          }
         }
         return rows.length;
       });
@@ -628,16 +806,20 @@ export function createLocalStore(db: SqlDb) {
           }
           if (c.entity === "invoice") {
             // Version-guarded upsert. Local-only fields (local_number,
-            // search_key) survive; paid_minor never regresses below a
-            // payment this device already recorded.
+            // search_key) survive. The pulled paidMinor is the
+            // server-accepted baseline (other devices included); the
+            // displayed paid_minor is recomputed as baseline + pending
+            // local payments — a rejected local payment stays excluded
+            // and a pending one is neither lost nor double-counted.
             db.run(
               `INSERT INTO invoices
                  (id, owner_id, client_id, local_number, server_number, status,
                   lines_json, discount_bps, tax_bps, subtotal_minor,
-                  discount_minor, tax_minor, total_minor, paid_minor, due_day,
+                  discount_minor, tax_minor, total_minor, paid_minor,
+                  server_paid_minor, due_day,
                   currency, search_key, version, tombstone, server_seq,
                   created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                  client_id = excluded.client_id,
                  server_number = COALESCE(excluded.server_number, invoices.server_number),
@@ -649,7 +831,7 @@ export function createLocalStore(db: SqlDb) {
                  discount_minor = excluded.discount_minor,
                  tax_minor = excluded.tax_minor,
                  total_minor = excluded.total_minor,
-                 paid_minor = MAX(invoices.paid_minor, excluded.paid_minor),
+                 server_paid_minor = excluded.server_paid_minor,
                  due_day = excluded.due_day, currency = excluded.currency,
                  version = excluded.version, tombstone = excluded.tombstone,
                  server_seq = excluded.server_seq,
@@ -662,7 +844,7 @@ export function createLocalStore(db: SqlDb) {
                 c.status, JSON.stringify(c.lines ?? []),
                 c.discountBps ?? 0, c.taxBps ?? 0,
                 c.subtotalMinor ?? 0, c.discountMinor ?? 0, c.taxMinor ?? 0,
-                c.totalMinor ?? 0, c.paidMinor ?? 0,
+                c.totalMinor ?? 0, c.paidMinor ?? 0, c.paidMinor ?? 0,
                 c.dueDay ?? "1970-01-01", c.currency ?? "EGP",
                 normalizeArabicSearch(
                   `${c.clientName ?? ""} ${c.clientPhone ?? ""} ${c.invoiceNumber ?? ""} ` +
@@ -672,6 +854,10 @@ export function createLocalStore(db: SqlDb) {
                 c.updatedAt, c.updatedAt,
               ],
             );
+            // Even when the version guard skipped the upsert, recompute
+            // is invariant-preserving (baseline + pending) and heals a
+            // paid_minor written by an older build.
+            recomputeInvoicePaid(c.entityId);
             if (c.serverSeq > lastSeq) lastSeq = c.serverSeq;
             continue;
           }

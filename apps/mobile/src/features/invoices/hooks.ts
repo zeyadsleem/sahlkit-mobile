@@ -1,6 +1,11 @@
 import type { InvoiceLine } from "@sahlkit/core";
 import { newId, type ReminderClaimResult } from "@sahlkit/sync-core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { syncNow } from "@/lib/api";
 import { store } from "@/lib/db";
 import { deviceTimeZone } from "@/lib/timezone";
@@ -28,11 +33,19 @@ export function useClients(search = "") {
   });
 }
 
+/** Cursor-paginated invoice list (50/page over the local index). */
 export function useInvoices(search = "") {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ["invoices", search],
-    queryFn: async () =>
-      store.listInvoices({ search, timeZone: deviceTimeZone() }),
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) =>
+      store.listInvoicesPage({
+        search,
+        limit: 50,
+        cursor: pageParam,
+        timeZone: deviceTimeZone(),
+      }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
 }
 

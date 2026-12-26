@@ -84,7 +84,11 @@ and one-per-day WhatsApp reminder claims (ready-to-tap `wa.me` link, no
 provider account). Creating works fully offline with an atomically
 allocated local number; the server assigns the final gapless number on
 sync. Payments are idempotent with the overpay guard inside SQL on both
-sides — racing payments can never overpay or double-apply. A local
+sides — racing payments can never overpay or double-apply; a payment the
+server rejects (another device paid first) is kept locally as an
+uncounted audit record and the balance is recomputed from accepted
+payments only. The invoice list is cursor-paginated over a local index.
+A local
 notifications inbox (dedupe keys, unread count) with per-category x
 channel preferences (inbox/push/WhatsApp) surfaces invoice/payment/
 reminder/overdue events. Details and honest limits (offline two-device

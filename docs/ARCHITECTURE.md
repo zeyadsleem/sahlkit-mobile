@@ -72,10 +72,29 @@ offline-first. Ops ride the same outbox/ledger: `client.upsert`,
   locally, `UNIQUE(user_id, idempotency_key)` + the op ledger on the
   server) with the overpay guard inside the insert statement
   (`paid + amount <= total`, status `sent`). Racing payments of 600+600 on
-  a 1000 invoice: exactly one applies. A rejected payment burns no key.
+  a 1000 invoice: exactly one applies. A locally rejected payment burns
+  no key. A payment the **server** rejects (another device paid first)
+  is marked `rejected` locally and retained as an audit row, counted
+  nowhere: local payment rows carry `pending | accepted | rejected`, and
+  the money invariant is `paid_minor = server_paid_minor + SUM(pending)`
+  where `server_paid_minor` is the server-accepted total (other devices
+  included; local accepted rows are already inside it). Every verdict,
+  pull, discard and retention purge recomputes `paid_minor` from that
+  formula — never `MAX()`, which kept a rejected optimistic payment
+  counted and showed a wrong remaining balance. The card surfaces the
+  rejected amount; month income excludes rejected rows (payments from
+  other devices have no local row, so the server dashboard remains the
+  cross-device income truth).
 - **Status**: `draft -> sent -> paid` stored; `overdue` derived from due
-  day + remaining. Push verdicts only advance local status, never regress
-  it; pull upserts are version-guarded and `paid_minor` never moves back.
+  day + remaining. Push verdicts advance draft->sent and the money state
+  is recomputed both ways (an optimistic `paid` whose payment is
+  rejected falls back to `sent` with the true remaining); pull upserts
+  are version-guarded and set the accepted baseline, then recompute.
+- **Invoice list pagination**: cursor pages (50 in the UI, max 200) over
+  `invoices_owner_created_idx (owner_id, tombstone, created_at DESC,
+  id DESC)`; the `(created_at, id)` cursor is stable under newer inserts
+  and timestamp ties. Arabic search scans indexed batches until the page
+  fills. `listInvoices` is a bounded first-page snapshot (200).
 - **WhatsApp reminder**: one claim per invoice/channel/calendar-day
   (owner timezone) via unique constraint on device and server; only the
   winner gets the ready-to-tap `wa.me` link. No provider account, no bulk

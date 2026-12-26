@@ -29,6 +29,10 @@ for (const f of readdirSync(join(root, "apps/api/migrations")).filter((f) =>
 }
 sqlSources.push(
   readFileSync(join(root, "packages/sync-core/src/schema.ts"), "utf8"),
+  // Migration-time indexes (created in init AFTER guarded ALTERs, so a
+  // legacy database cannot fail on a not-yet-existing column) are real
+  // indexes and count for coverage exactly like DDL ones.
+  readFileSync(join(root, "packages/sync-core/src/engine.ts"), "utf8"),
 );
 const sql = sqlSources.join("\n");
 

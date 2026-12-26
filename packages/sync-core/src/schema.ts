@@ -100,9 +100,9 @@ CREATE TABLE IF NOT EXISTS outbox (
   claim_owner TEXT, last_error TEXT, retained_at INTEGER, retain_until INTEGER,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS outbox_due_idx ON outbox(owner_id, status, next_attempt_at, created_at);
-CREATE INDEX IF NOT EXISTS outbox_retained_idx ON outbox(owner_id, retain_until);
-CREATE INDEX IF NOT EXISTS bookings_owner_idx ON bookings(owner_id, tombstone, updated_at);
+-- NOTE: indexes on owner_id/retain_until are created in engine init
+-- AFTER the guarded ALTER migrations, so a pre-owner database cannot
+-- fail here on a column that does not exist yet.
 CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -144,7 +144,18 @@ export const invoices = sqliteTable("invoices", {
   discountMinor: integer("discount_minor").notNull().default(0),
   taxMinor: integer("tax_minor").notNull().default(0),
   totalMinor: integer("total_minor").notNull(),
+  /**
+   * Displayed paid total, maintained as an invariant:
+   * paid_minor = server_paid_minor + SUM(pending local payments).
+   * Rejected payments are retained for audit but never counted.
+   */
   paidMinor: integer("paid_minor").notNull().default(0),
+  /**
+   * Server-accepted paid total (includes payments accepted from other
+   * devices, which have no local payment row). The only "accepted"
+   * component of paid_minor; local accepted rows are already inside it.
+   */
+  serverPaidMinor: integer("server_paid_minor").notNull().default(0),
   dueDay: text("due_day").notNull(),
   currency: text("currency").notNull().default("EGP"),
   searchKey: text("search_key").notNull().default(""),
@@ -163,6 +174,16 @@ export const payments = sqliteTable("payments", {
   method: text("method").notNull().default("cash"),
   /** Client-generated; UNIQUE(owner_id, idempotency_key) is the replay guard. */
   idempotencyKey: text("idempotency_key").notNull(),
+  /**
+   * pending = recorded offline, counted optimistically, no server verdict
+   * yet; accepted = server confirmed (already inside invoices.
+   * server_paid_minor, never added again); rejected = server refused
+   * (e.g. another device paid first) — row retained, amount excluded
+   * from paid_minor and month income.
+   */
+  status: text("status", { enum: ["pending", "accepted", "rejected"] })
+    .notNull()
+    .default("pending"),
   /** Calendar buckets in the owner's timezone (dashboard month income). */
   dayKey: text("day_key").notNull(),
   monthKey: text("month_key").notNull(),
@@ -224,6 +245,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   tax_bps INTEGER NOT NULL DEFAULT 0, subtotal_minor INTEGER NOT NULL,
   discount_minor INTEGER NOT NULL DEFAULT 0, tax_minor INTEGER NOT NULL DEFAULT 0,
   total_minor INTEGER NOT NULL, paid_minor INTEGER NOT NULL DEFAULT 0,
+  server_paid_minor INTEGER NOT NULL DEFAULT 0,
   due_day TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'EGP',
   search_key TEXT NOT NULL DEFAULT '',
   version INTEGER NOT NULL DEFAULT 0, tombstone INTEGER NOT NULL DEFAULT 0,
@@ -232,14 +254,22 @@ CREATE TABLE IF NOT EXISTS invoices (
   UNIQUE(owner_id, local_number)
 );
 CREATE INDEX IF NOT EXISTS invoices_owner_idx ON invoices(owner_id, tombstone, status, due_day);
+-- Cursor pagination order for listInvoicesPage: (created_at DESC, id DESC)
+-- scoped to owner + live rows; the id tiebreak makes pages stable when
+-- many invoices share a created_at millisecond.
+CREATE INDEX IF NOT EXISTS invoices_owner_created_idx
+  ON invoices(owner_id, tombstone, created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
   invoice_id TEXT NOT NULL, amount_minor INTEGER NOT NULL,
   method TEXT NOT NULL DEFAULT 'cash', idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
   day_key TEXT NOT NULL, month_key TEXT NOT NULL, created_at INTEGER NOT NULL,
   UNIQUE(owner_id, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS payments_owner_month_idx ON payments(owner_id, month_key);
+-- NOTE: indexes on payments(status) are created in engine init AFTER the
+-- guarded ALTER migration, so a pre-status database cannot fail here.
 CREATE TABLE IF NOT EXISTS reminder_claims (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
   invoice_id TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'whatsapp',

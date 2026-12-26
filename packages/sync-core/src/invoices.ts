@@ -28,7 +28,11 @@ import type { InboxLocal } from "./inbox";
  * - Payments are idempotent: UNIQUE(owner_id, idempotency_key) plus a
  *   guarded insert (`paid + amount <= total` inside the statement) — a
  *   double-tap, a replay, or two racing payments can never overpay or
- *   double-apply. A rejected payment burns no key.
+ *   double-apply. A locally rejected payment burns no key. A payment the
+ *   SERVER rejects (another device paid first) is kept as a `rejected`
+ *   audit row and excluded from every total: the invariant is
+ *   paid_minor = server_paid_minor (accepted, incl. other devices)
+ *   + SUM(pending local payments). See engine applyPushResults.
  * - Status flow draft -> sent -> paid; `overdue` is derived from the due
  *   day in the owner's timezone, never stored.
  * - WhatsApp reminder: one claim per invoice/channel/calendar-day,
@@ -64,6 +68,12 @@ export interface LocalInvoice {
   taxMinor: number;
   totalMinor: number;
   paidMinor: number;
+  /** Server-accepted component of paidMinor (incl. other devices). */
+  serverPaidMinor: number;
+  /** Optimistic component: local payments with no server verdict yet. */
+  pendingPaymentsMinor: number;
+  /** Server-rejected local payments, retained but never counted. */
+  rejectedPaymentsMinor: number;
   remainingMinor: number;
   dueDay: string;
   currency: string;
@@ -72,15 +82,27 @@ export interface LocalInvoice {
   updatedAt: number;
 }
 
+export type PaymentStatus = "pending" | "accepted" | "rejected";
+
 export interface LocalPayment {
   id: string;
   invoiceId: string;
   amountMinor: number;
   method: string;
   idempotencyKey: string;
+  /** pending counts optimistically; accepted is inside serverPaidMinor;
+   *  rejected is an audit record only and counts nowhere. */
+  status: PaymentStatus;
   createdAt: number;
   /** false when this call was an idempotent replay of an earlier payment. */
   created: boolean;
+}
+
+/** One cursor page of the local invoice list (newest first). */
+export interface InvoicePage {
+  items: LocalInvoice[];
+  /** Opaque cursor for the next page; null when the list is exhausted. */
+  nextCursor: string | null;
 }
 
 export type ReminderClaimResult =
@@ -141,6 +163,9 @@ interface InvoiceRow {
   tax_minor: number;
   total_minor: number;
   paid_minor: number;
+  server_paid_minor: number;
+  pending_payments_minor: number;
+  rejected_payments_minor: number;
   due_day: string;
   currency: string;
   search_key: string;
@@ -150,7 +175,13 @@ interface InvoiceRow {
 }
 
 const INVOICE_SELECT = `
-  SELECT i.*, c.name AS client_name, c.phone AS client_phone
+  SELECT i.*, c.name AS client_name, c.phone AS client_phone,
+    (SELECT COALESCE(SUM(p.amount_minor), 0) FROM payments p
+      WHERE p.owner_id = i.owner_id AND p.invoice_id = i.id
+        AND p.status = 'pending') AS pending_payments_minor,
+    (SELECT COALESCE(SUM(p.amount_minor), 0) FROM payments p
+      WHERE p.owner_id = i.owner_id AND p.invoice_id = i.id
+        AND p.status = 'rejected') AS rejected_payments_minor
   FROM invoices i LEFT JOIN clients c ON c.id = i.client_id AND c.owner_id = i.owner_id`;
 
 function toInvoice(row: InvoiceRow, today: string): LocalInvoice {
@@ -178,6 +209,9 @@ function toInvoice(row: InvoiceRow, today: string): LocalInvoice {
     taxMinor: row.tax_minor,
     totalMinor: row.total_minor,
     paidMinor: row.paid_minor,
+    serverPaidMinor: row.server_paid_minor,
+    pendingPaymentsMinor: row.pending_payments_minor,
+    rejectedPaymentsMinor: row.rejected_payments_minor,
     remainingMinor: remainingMinor(row.total_minor, row.paid_minor),
     dueDay: row.due_day,
     currency: row.currency,
@@ -436,10 +470,11 @@ export function createInvoicesLocal(
           invoice_id: string;
           amount_minor: number;
           method: string;
+          status: PaymentStatus;
           created_at: number;
         }>(
-          `SELECT id, invoice_id, amount_minor, method, created_at FROM payments
-           WHERE owner_id = ? AND idempotency_key = ?`,
+          `SELECT id, invoice_id, amount_minor, method, status, created_at
+           FROM payments WHERE owner_id = ? AND idempotency_key = ?`,
           [owner(), input.idempotencyKey],
         );
         if (existing) {
@@ -452,12 +487,21 @@ export function createInvoicesLocal(
               "نفس مفتاح العملية اتستخدم قبل كده ببيانات مختلفة",
             );
           }
+          if (existing.status === "rejected") {
+            // Replay of a server-rejected payment replays the rejection:
+            // the retained audit row must never silently count again.
+            // A corrected payment needs a fresh idempotency key.
+            throw new PaymentRejectedError(
+              "الدفعة دي اترفضت من الخادم قبل كده ومش محسوبة",
+            );
+          }
           return {
             id: existing.id,
             invoiceId: existing.invoice_id,
             amountMinor: existing.amount_minor,
             method: existing.method,
             idempotencyKey: input.idempotencyKey,
+            status: existing.status,
             createdAt: existing.created_at,
             created: false,
           };
@@ -466,8 +510,8 @@ export function createInvoicesLocal(
         const inserted = db.run(
           `INSERT INTO payments
              (id, owner_id, invoice_id, amount_minor, method, idempotency_key,
-              day_key, month_key, created_at)
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+              status, day_key, month_key, created_at)
+           SELECT ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?
            WHERE EXISTS (
              SELECT 1 FROM invoices
              WHERE id = ? AND owner_id = ? AND status = 'sent'
@@ -489,17 +533,25 @@ export function createInvoicesLocal(
           );
         }
         const invoice = invoiceRow(input.invoiceId);
+        // Recompute from the invariant (accepted + pending), never += :
+        // a stale paid_minor can then never drift from the payment rows.
         db.run(
           `UPDATE invoices
-           SET paid_minor = paid_minor + ?,
-               status = CASE WHEN paid_minor + ? >= total_minor THEN 'paid' ELSE status END,
+           SET paid_minor = server_paid_minor + (
+                 SELECT COALESCE(SUM(amount_minor), 0) FROM payments
+                 WHERE owner_id = invoices.owner_id
+                   AND invoice_id = invoices.id AND status = 'pending'),
+               status = CASE
+                 WHEN server_paid_minor + (
+                   SELECT COALESCE(SUM(amount_minor), 0) FROM payments
+                   WHERE owner_id = invoices.owner_id
+                     AND invoice_id = invoices.id AND status = 'pending')
+                   >= total_minor THEN 'paid'
+                 ELSE status END,
                updated_at = ?
            WHERE id = ? AND owner_id = ?
              AND EXISTS (SELECT 1 FROM payments WHERE id = ?)`,
-          [
-            input.amountMinor, input.amountMinor, input.now,
-            input.invoiceId, owner(), input.id,
-          ],
+          [input.now, input.invoiceId, owner(), input.id],
         );
         queueOp({
           opId: input.idempotencyKey,
@@ -530,6 +582,7 @@ export function createInvoicesLocal(
           amountMinor: input.amountMinor,
           method,
           idempotencyKey: input.idempotencyKey,
+          status: "pending" as const,
           createdAt: input.now,
           created: true,
         };
@@ -614,26 +667,105 @@ export function createInvoicesLocal(
       });
     },
 
-    listInvoices(input: { search?: string; now?: number; timeZone?: string } = {}): LocalInvoice[] {
+    /**
+     * Cursor-paginated invoice list, newest first, over
+     * invoices_owner_created_idx (owner_id, tombstone, created_at DESC,
+     * id DESC). The (created_at, id) cursor is stable under inserts of
+     * newer invoices and under created_at ties — pages never duplicate
+     * or skip. Arabic search still normalizes in JS, so a searched page
+     * scans indexed batches until it fills (or the list ends); the
+     * cursor always resumes after the last RETURNED row.
+     */
+    listInvoicesPage(
+      input: {
+        search?: string;
+        /** Page size, 1..200 (default 50). */
+        limit?: number;
+        cursor?: string | null;
+        now?: number;
+        timeZone?: string;
+      } = {},
+    ): InvoicePage {
+      const limit = input.limit ?? 50;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        throw new RangeError(`invoice page limit must be 1..200, got ${limit}`);
+      }
       const today = dayKeyInTimeZone(
         input.now ?? Date.now(),
         resolveTimeZone(input.timeZone),
       );
-      const rows = db.all<InvoiceRow>(
-        `${INVOICE_SELECT}
-         WHERE i.owner_id = ? AND i.tombstone = 0
-         ORDER BY i.created_at DESC`,
-        [owner()],
-      );
-      const invoices = rows.map((row) => toInvoice(row, today));
-      const searchKeyOf = new Map(rows.map((r) => [r.id, r.search_key]));
-      return searchArabic(invoices, input.search ?? "", (invoice) =>
-        [
-          searchKeyOf.get(invoice.id) ?? "",
-          String(invoice.number),
-          invoice.clientName,
-        ].join(" "),
-      );
+      let cursor: { createdAt: number; id: string } | null = null;
+      if (input.cursor) {
+        try {
+          const parsed = JSON.parse(input.cursor) as unknown;
+          if (
+            !Array.isArray(parsed) ||
+            typeof parsed[0] !== "number" ||
+            typeof parsed[1] !== "string"
+          ) {
+            throw new Error("bad cursor shape");
+          }
+          cursor = { createdAt: parsed[0], id: parsed[1] };
+        } catch {
+          throw new RangeError("invalid invoice page cursor");
+        }
+      }
+      const search = input.search ?? "";
+      const items: LocalInvoice[] = [];
+      let scanCursor = cursor;
+      let exhausted = false;
+      // Without search one batch of limit+1 settles hasMore. With search
+      // keep scanning batches until limit+1 matches or the table ends.
+      while (items.length <= limit && !exhausted) {
+        const batchSize = search ? 200 : limit + 1;
+        const rows = db.all<InvoiceRow>(
+          `${INVOICE_SELECT}
+           WHERE i.owner_id = ? AND i.tombstone = 0
+             AND (? IS NULL OR i.created_at < ? OR (i.created_at = ? AND i.id < ?))
+           ORDER BY i.created_at DESC, i.id DESC
+           LIMIT ?`,
+          [
+            owner(),
+            scanCursor?.createdAt ?? null,
+            scanCursor?.createdAt ?? null,
+            scanCursor?.createdAt ?? null,
+            scanCursor?.id ?? null,
+            batchSize,
+          ],
+        );
+        if (rows.length < batchSize) exhausted = true;
+        const last = rows[rows.length - 1];
+        if (last) scanCursor = { createdAt: last.created_at, id: last.id };
+        const mapped = rows.map((row) => toInvoice(row, today));
+        const searchKeyOf = new Map(rows.map((r) => [r.id, r.search_key]));
+        const matched = searchArabic(mapped, search, (invoice) =>
+          [
+            searchKeyOf.get(invoice.id) ?? "",
+            String(invoice.number),
+            invoice.clientName,
+          ].join(" "),
+        );
+        items.push(...matched);
+        if (!search) break;
+      }
+      const page = items.slice(0, limit);
+      const lastItem = page[page.length - 1];
+      const hasMore = items.length > limit;
+      return {
+        items: page,
+        nextCursor:
+          hasMore && lastItem
+            ? JSON.stringify([lastItem.createdAt, lastItem.id])
+            : null,
+      };
+    },
+
+    /**
+     * First page only (max 200) — kept for callers that need a bounded
+     * snapshot. Lists that can grow must use listInvoicesPage.
+     */
+    listInvoices(input: { search?: string; now?: number; timeZone?: string } = {}): LocalInvoice[] {
+      return this.listInvoicesPage({ ...input, limit: 200 }).items;
     },
 
     getInvoice(id: string, now = Date.now(), timeZone?: string): LocalInvoice | undefined {
@@ -642,6 +774,7 @@ export function createInvoicesLocal(
       return toInvoice(row, dayKeyInTimeZone(now, resolveTimeZone(timeZone)));
     },
 
+    /** All local payments for an invoice, rejected audit rows included. */
     listPayments(invoiceId: string): LocalPayment[] {
       return db
         .all<{
@@ -649,11 +782,12 @@ export function createInvoicesLocal(
           amount_minor: number;
           method: string;
           idempotency_key: string;
+          status: PaymentStatus;
           created_at: number;
         }>(
-          `SELECT id, amount_minor, method, idempotency_key, created_at
+          `SELECT id, amount_minor, method, idempotency_key, status, created_at
            FROM payments WHERE owner_id = ? AND invoice_id = ?
-           ORDER BY created_at ASC LIMIT 500`,
+           ORDER BY created_at ASC, id ASC LIMIT 500`,
           [owner(), invoiceId],
         )
         .map((r) => ({
@@ -662,6 +796,7 @@ export function createInvoicesLocal(
           amountMinor: r.amount_minor,
           method: r.method,
           idempotencyKey: r.idempotency_key,
+          status: r.status,
           createdAt: r.created_at,
           created: true,
         }));
@@ -677,9 +812,14 @@ export function createInvoicesLocal(
       const timeZone = resolveTimeZone(input.timeZone);
       const today = dayKeyInTimeZone(now, timeZone);
       const month = monthKeyInTimeZone(now, timeZone);
+      // Month income counts this device's pending (optimistic) +
+      // accepted payments; a server-rejected payment is not income.
+      // Payments accepted from other devices have no local row — the
+      // server dashboard is the cross-device income truth.
       const income = db.get<{ s: number }>(
         `SELECT COALESCE(SUM(amount_minor), 0) AS s FROM payments
-         WHERE owner_id = ? AND month_key = ?`,
+         WHERE owner_id = ? AND month_key = ?
+           AND status IN ('pending', 'accepted')`,
         [owner(), month],
       );
       const sums = db.get<{ due: number; overdue: number; drafts: number; overdue_count: number }>(
@@ -714,7 +854,8 @@ export function createInvoicesLocal(
       const rows = db.all<InvoiceRow>(
         `${INVOICE_SELECT}
          WHERE i.owner_id = ? AND i.tombstone = 0 AND i.status = 'sent'
-           AND i.due_day < ? AND i.paid_minor < i.total_minor`,
+           AND i.due_day < ? AND i.paid_minor < i.total_minor
+         ORDER BY i.due_day ASC, i.id ASC LIMIT 500`,
         [owner(), today],
       );
       let added = 0;

@@ -86,6 +86,11 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
           {t("localNumberNote")}
         </AppText>
       ) : null}
+      {invoice.rejectedPaymentsMinor > 0 ? (
+        <AppText testID={`invoice-payment-rejected-${invoice.id}`} className="text-sm text-red-600 dark:text-red-400">
+          {t("paymentRejectedNote")}: {money(invoice.rejectedPaymentsMinor)}
+        </AppText>
+      ) : null}
       <AppText className="text-sm text-neutral-600 dark:text-neutral-300">
         {invoice.lines.map((line) => line.description).join("، ")}
       </AppText>

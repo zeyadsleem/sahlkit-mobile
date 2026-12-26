@@ -33,8 +33,11 @@ the list default on device.
    Conditional-claim writes in loops are the concurrency pattern, not N+1.
 2. **Pagination** — every list SELECT carries a LIMIT (slots/bookings/
    payments 500, clients 1000 tier-S cap for JS Arabic search over the
-   owner-scoped set, change feed cursor `LIMIT 500`). Never load a whole
-   table to filter in JS beyond the documented cap.
+   owner-scoped set, change feed cursor `LIMIT 500`). The invoice list is
+   cursor-paginated (`listInvoicesPage`, 50/page in the UI, max 200) over
+   `invoices_owner_created_idx (owner_id, tombstone, created_at DESC,
+   id DESC)`; searched pages scan indexed 200-row batches until filled.
+   Never load a whole table to filter in JS beyond the documented cap.
 3. **Images** — asset pipeline (`docs/assets.md`): originals auto-optimize
    to ≤200KB WebP variants, `AppImage` with required aspectRatio and
    memory-disk cache. Never reject a source image.
