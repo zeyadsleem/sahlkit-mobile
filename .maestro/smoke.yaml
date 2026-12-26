@@ -1,0 +1,10 @@
+# Maestro smoke flow (local only — iOS E2E on EAS is paid, see README).
+# Run: maestro test .maestro/smoke.yaml   (device/emulator with dev build)
+appId: dev.sahlkit.mobile
+---
+- launchApp
+- assertVisible: "حجوزاتي|My bookings"
+- tapOn: "حجز جديد|New booking"
+- assertVisible: "العنوان|Title"
+- tapOn: "الإعدادات|Settings"
+- assertVisible: "المظهر|Theme"

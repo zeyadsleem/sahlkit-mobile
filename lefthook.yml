@@ -1,0 +1,25 @@
+pre-commit:
+  parallel: true
+  commands:
+    arch:
+      run: pnpm check:arch
+    # Big source images are auto-fixed, never rejected: regenerate the
+    # optimized WebP variants and stage them with the commit.
+    optimize-assets:
+      glob: "apps/mobile/assets-src/**"
+      run: pnpm optimize:assets
+      stage_fixed: true
+    no-env:
+      run: |
+        if git diff --cached --name-only | grep -E '^\.env$|^\.dev\.vars$'; then
+          echo "Refusing to commit secrets files"; exit 1
+        fi
+pre-push:
+  parallel: true
+  commands:
+    typecheck:
+      run: pnpm typecheck
+    test:
+      run: pnpm test
+    assets:
+      run: pnpm check:assets

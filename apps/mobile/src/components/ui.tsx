@@ -1,0 +1,137 @@
+import type { ReactNode } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  Text,
+  View,
+  type TextProps,
+} from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
+import { cn } from "@/lib/cn";
+import { fontFamilyForClass } from "@/lib/fonts";
+
+/**
+ * App text: bundled Arabic font (Noto Kufi Arabic) on every string,
+ * family chosen by the font-weight utility in className. Use this
+ * instead of RN Text everywhere so Arabic never falls back to a
+ * mismatched system font.
+ */
+export function AppText({ className, style, ...props }: TextProps) {
+  return (
+    <Text
+      {...(className ? { className } : {})}
+      style={[{ fontFamily: fontFamilyForClass(className) }, style]}
+      {...props}
+    />
+  );
+}
+
+export function Card({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <View
+      className={cn(
+        "rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900",
+        className,
+      )}
+    >
+      {children}
+    </View>
+  );
+}
+
+export function Button({
+  label,
+  onPress,
+  variant = "primary",
+  disabled = false,
+  loading = false,
+}: {
+  label: string;
+  onPress: () => void;
+  variant?: "primary" | "ghost" | "danger";
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  const scale = useSharedValue(1);
+  const animated = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+  const inactive = disabled || loading;
+  return (
+    <Animated.View style={animated}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: inactive, busy: loading }}
+        disabled={inactive}
+        onPress={onPress}
+        onPressIn={() => {
+          scale.value = withSpring(0.97);
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1);
+        }}
+        className={cn(
+          // min-h 44px: minimum comfortable touch target (WCAG / HIG).
+          "min-h-[44px] flex-row items-center justify-center gap-2 rounded-xl px-4 py-3",
+          variant === "primary" && "bg-brand dark:bg-brand-dark",
+          variant === "ghost" &&
+            "border border-neutral-300 dark:border-neutral-700",
+          variant === "danger" && "bg-red-600",
+          inactive && "opacity-50",
+        )}
+      >
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color={variant === "ghost" ? "#0f766e" : "#ffffff"}
+          />
+        ) : null}
+        <AppText
+          className={cn(
+            "text-base font-semibold",
+            variant === "ghost"
+              ? "text-neutral-900 dark:text-neutral-100"
+              : "text-white",
+          )}
+        >
+          {label}
+        </AppText>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function Badge({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: "amber" | "green" | "red" | "neutral";
+}) {
+  return (
+    <View
+      className={cn(
+        "self-start rounded-full px-2.5 py-1",
+        tone === "amber" && "bg-amber-100 dark:bg-amber-900",
+        tone === "green" && "bg-emerald-100 dark:bg-emerald-900",
+        tone === "red" && "bg-red-100 dark:bg-red-900",
+        tone === "neutral" && "bg-neutral-200 dark:bg-neutral-800",
+      )}
+    >
+      <AppText className="text-[13px] font-semibold text-neutral-800 dark:text-neutral-100">
+        {label}
+      </AppText>
+    </View>
+  );
+}

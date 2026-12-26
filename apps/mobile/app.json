@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "android": {
+      "package": "dev.sahlkit.mobile"
+    },
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "bundleIdentifier": "dev.sahlkit.mobile",
+      "supportsTablet": true
+    },
+    "name": "SahlKit",
+    "orientation": "portrait",
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/NotoKufiArabic-Regular.ttf",
+            "./assets/fonts/NotoKufiArabic-Medium.ttf",
+            "./assets/fonts/NotoKufiArabic-SemiBold.ttf",
+            "./assets/fonts/NotoKufiArabic-Bold.ttf"
+          ]
+        }
+      ]
+    ],
+    "scheme": "sahlkit",
+    "slug": "sahlkit-mobile",
+    "userInterfaceStyle": "automatic",
+    "version": "0.1.0"
+  }
+}

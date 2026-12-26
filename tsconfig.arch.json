@@ -1,0 +1,1 @@
+{"compilerOptions": {"allowJs": true, "jsx": "react-native", "module": "ESNext", "moduleResolution": "bundler", "paths": {"@/*": ["./apps/mobile/src/*"]}, "skipLibCheck": true, "strict": true, "target": "ES2022"}, "include": ["apps/api/src", "apps/mobile/app", "apps/mobile/src", "packages/contract/src", "packages/sync-core/src", "packages/core/src"]}

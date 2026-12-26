@@ -1,0 +1,33 @@
+{
+  "description": "SahlKit Mobile — Expo full-stack template: local-first outbox sync, Hono+oRPC+Drizzle+D1 backend, Better Auth, Arabic/English RTL.",
+  "devDependencies": {
+    "dependency-cruiser": "^18.9.1",
+    "lefthook": "^2.3.3",
+    "sharp": "^0.35.5",
+    "typescript": "~5.9.0"
+  },
+  "name": "sahlkit-mobile",
+  "packageManager": "pnpm@10.9.4",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "lefthook",
+      "esbuild",
+      "workerd",
+      "react-native-mmkv",
+      "react-native-nitro-modules"
+    ]
+  },
+  "private": true,
+  "scripts": {
+    "check": "pnpm check:arch && pnpm typecheck && pnpm test && pnpm check:assets",
+    "dev:api": "pnpm --filter @sahlkit/api dev",
+    "dev:mobile": "pnpm --filter @sahlkit/mobile start",
+    "optimize:assets": "node scripts/optimize-assets.mjs",
+    "check:assets": "node scripts/check-assets.mjs",
+    "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "check:arch": "depcruise --config .dependency-cruiser.cjs apps/api/src apps/mobile/app apps/mobile/src packages/contract/src packages/core/src packages/sync-core/src"
+  },
+  "version": "0.1.0",
+  "license": "MIT"
+}

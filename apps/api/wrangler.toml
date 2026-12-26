@@ -1,0 +1,32 @@
+name = "sahlkit-mobile-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# FAIL-CLOSED BY DEFAULT: deploying this file as-is can never open an
+# unauthenticated user. ENVIRONMENT=production and ALLOW_DEV_USER=false
+# ship as the defaults; protected routes require a real Better Auth
+# session, and without BETTER_AUTH_SECRET they return 401/503.
+# For LOCAL development only, put in apps/api/.dev.vars (never committed):
+#   ENVIRONMENT=development
+#   ALLOW_DEV_USER=true
+#   BETTER_AUTH_SECRET=<openssl rand -base64 32>
+# Even then the dev user only answers on localhost and is a plain member.
+[vars]
+ENVIRONMENT = "production"
+ALLOW_DEV_USER = "false"
+# Set to your deployed URL, e.g. https://sahlkit-mobile-api.<subdomain>.workers.dev
+BETTER_AUTH_URL = "http://localhost:8787"
+
+# Create your own database before deploying:
+#   wrangler d1 create sahlkit-mobile-db
+# then paste the returned database_id here. Local dev needs no account:
+#   pnpm db:migrate:local && pnpm dev
+# Secrets (wrangler secret put): BETTER_AUTH_SECRET (required for auth),
+# EXPO_ACCESS_TOKEN (optional push hardening),
+# RESET_EMAIL_WEBHOOK_URL (optional password-reset mailer).
+[[d1_databases]]
+binding = "DB"
+database_name = "sahlkit-mobile-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
