@@ -1,4 +1,8 @@
-import { contract } from "@sahlkit/contract";
+import {
+  API_CONTRACT_VERSION,
+  MIN_SUPPORTED_CONTRACT_VERSION,
+  contract,
+} from "@sahlkit/contract";
 import { ORPCError, implement } from "@orpc/server";
 import type { SessionUser } from "./auth";
 import {
@@ -47,6 +51,8 @@ export const router = os.router({
   health: os.health.handler(async ({ context }) => ({
     ok: true,
     authEnabled: context.authEnabled,
+    contractVersion: API_CONTRACT_VERSION,
+    minContractVersion: MIN_SUPPORTED_CONTRACT_VERSION,
   })),
   slots: {
     list: os.slots.list.handler(async ({ context }) => ({

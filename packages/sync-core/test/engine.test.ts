@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  OUTBOX_RETENTION_MS,
   backoffMs,
   createLocalStore,
   syncOnce,
@@ -277,7 +278,7 @@ describe("syncOnce orchestration", () => {
 });
 
 describe("account isolation on a shared device", () => {
-  it("rows of one owner are invisible to another; wipe removes only that owner", () => {
+  it("rows of one owner are invisible to another; wipe retains unsynced ops in-namespace", () => {
     store.setOwner("user_a");
     create(1);
     store.applyPull([
@@ -296,15 +297,82 @@ describe("account isolation on a shared device", () => {
     create(2);
     expect(store.listBookings()).toHaveLength(1);
 
-    // Sign-out wipe: user_a data gone, user_b untouched, slots stay.
-    store.wipeOwnerData("user_a");
+    // Sign-out wipe: user_a SYNCED data gone (bk_a, cursor), user_b
+    // untouched, slots stay — but the UNSYNCED op + its booking are
+    // retained in user_a's namespace, not deleted (retention contract).
+    const wipe = store.wipeOwnerData("user_a", 50_000);
+    expect(wipe.retainedOps).toBe(1);
+    expect(wipe.retainUntil).toBe(50_000 + OUTBOX_RETENTION_MS);
+    store.setOwner("user_b");
+    expect(store.listBookings()).toHaveLength(1); // only bk_2
+    expect(store.outboxMetrics(50_000).retainedTotal).toBe(1);
+    expect(
+      store.claimOutbox({ now: 999_999, leaseMs: 1_000, limit: 100, owner: "b" })
+        .map((o) => o.opId),
+    ).toEqual(["op_2"]); // retained op_1 is unclaimable by user_b
     store.setOwner("user_a");
-    expect(store.listBookings()).toHaveLength(0);
+    // Retained pending booking survives; synced bk_a was wiped.
+    expect(store.listBookings().map((b) => b.id)).toEqual(["bk_1"]);
     expect(store.outboxCounts()).toEqual({ pending: 0, sending: 0, failed: 0 });
     expect(store.getLastSeq()).toBe(0);
+    // Same owner returns within retention: op claimable again.
+    expect(store.restoreOwnerOutbox("user_a", 60_000)).toBe(1);
+    expect(store.outboxCounts().pending).toBe(1);
+    expect(store.listSlots()).toHaveLength(1);
+  });
+
+  it("retention expiry purges the namespace; returning after expiry restores nothing", () => {
+    store.setOwner("user_a");
+    create(1);
+    store.wipeOwnerData("user_a", 10_000);
+    store.setOwner("user_b");
+    create(2);
+    // Before deadline: purge is a no-op.
+    expect(store.purgeExpiredRetainedOutbox(10_000 + OUTBOX_RETENTION_MS - 1)).toBe(0);
+    expect(store.outboxMetrics(10_000).retainedTotal).toBe(1);
+    // After deadline: op + retained booking gone, user_b untouched.
+    expect(store.purgeExpiredRetainedOutbox(10_000 + OUTBOX_RETENTION_MS + 1)).toBe(1);
+    expect(store.outboxMetrics(10_000).retainedTotal).toBe(0);
+    store.setOwner("user_a");
+    expect(store.restoreOwnerOutbox("user_a", 10_000 + OUTBOX_RETENTION_MS + 2)).toBe(0);
+    expect(store.listBookings()).toHaveLength(0);
     store.setOwner("user_b");
     expect(store.listBookings()).toHaveLength(1);
-    expect(store.listSlots()).toHaveLength(1);
+    expect(store.outboxCounts().pending).toBe(1);
+  });
+
+  it("wipe with nothing unsynced retains nothing and clears counters/cursor", () => {
+    store.setOwner("user_a");
+    store.applyPull([
+      { serverSeq: 3, entity: "booking", entityId: "bk_s", slotId: "slot_1", title: "متزامن", status: "confirmed", version: 1, tombstone: false, updatedAt: 5_000 },
+    ]);
+    const wipe = store.wipeOwnerData("user_a", 20_000);
+    expect(wipe).toEqual({ retainedOps: 0, retainUntil: null });
+    expect(store.listBookings()).toHaveLength(0);
+    expect(store.getLastSeq()).toBe(0);
+  });
+
+  it("outboxMetrics reports depth, due, age, attempts, by-type", async () => {
+    create(1);
+    create(2);
+    const failing: SyncTransport = {
+      push: async () => { throw new Error("offline"); },
+      pull: async () => ({ changes: [], latestSeq: 0 }),
+    };
+    const report = await syncOnce(store, failing, { now: 5_000 });
+    expect(report.transportFailed).toBe(true);
+    expect(report.outbox.pending).toBe(2);
+    expect(report.durationMs).toBeGreaterThanOrEqual(0);
+    const m = store.outboxMetrics(5_000);
+    expect(m.pending).toBe(2);
+    expect(m.total).toBe(2);
+    expect(m.due).toBe(0); // both in backoff after the failure
+    expect(m.oldestPendingAgeMs).toBe(5_000 - 1_001);
+    expect(m.maxAttempts).toBe(1);
+    expect(m.totalAttempts).toBe(2);
+    expect(m.byType).toEqual({ "booking.create": 2 });
+    expect(m.nextAttemptAt).toBeGreaterThan(5_000);
+    expect(m.retainedTotal).toBe(0);
   });
 
   it("cancel cannot touch another owner's booking", () => {

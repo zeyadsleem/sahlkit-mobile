@@ -19,11 +19,12 @@
   },
   "private": true,
   "scripts": {
-    "check": "pnpm check:arch && pnpm typecheck && pnpm test && pnpm check:assets && pnpm smoke",
+    "check": "pnpm check:arch && pnpm check:perf && pnpm typecheck && pnpm test && pnpm check:assets && pnpm smoke",
     "dev:api": "pnpm --filter @sahlkit/api dev",
     "dev:mobile": "pnpm --filter @sahlkit/mobile start",
     "optimize:assets": "node scripts/optimize-assets.mjs",
     "check:assets": "node scripts/check-assets.mjs",
+    "check:perf": "node scripts/check-perf.mjs",
     "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs scripts/screen-compat.test.mjs scripts/maestro.test.mjs",
     "test:acceptance": "pnpm --filter @sahlkit/sync-core exec vitest run test/acceptance.test.ts",
     "test:screens": "node --test scripts/screen-compat.test.mjs",

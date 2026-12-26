@@ -27,3 +27,12 @@ describe("free observability", () => {
     expect(errorName("boom")).toBe("UnknownError");
   });
 });
+
+import { resolveObservabilityMode } from "../src/adapters/observability";
+describe("evlog Axiom mode", () => {
+  it("console degraded without both keys, axiom with both", () => {
+    expect(resolveObservabilityMode({})).toBe("console");
+    expect(resolveObservabilityMode({ AXIOM_API_KEY: "k" })).toBe("console");
+    expect(resolveObservabilityMode({ AXIOM_API_KEY: "k", AXIOM_DATASET: "d" })).toBe("axiom");
+  });
+});

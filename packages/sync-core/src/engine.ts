@@ -39,6 +39,26 @@ export interface LocalBooking {
  */
 export const BACKOFF_CAP_ATTEMPTS = 8;
 
+/**
+ * Account-wipe retention contract (explicit, not incidental):
+ * unsynced outbox ops are NEVER deleted by an account wipe. They stay in
+ * the previous owner's namespace (`owner_id`), stamped with
+ * `retained_at`/`retain_until` = wipe time + OUTBOX_RETENTION_MS,
+ * invisible + unclaimable by every other owner, and restored (stamps
+ * cleared) when the same owner signs back in before the deadline. Only
+ * `purgeExpiredRetainedOutbox` after the deadline — or a server verdict /
+ * explicit user discard — removes an unsynced op. Entity rows referenced
+ * by retained ops (and the invoice counter, so local numbering cannot
+ * collide on return) are retained with them; everything else of the
+ * previous owner (synced rows, inbox, prefs, pull cursor) is wiped.
+ */
+export const OUTBOX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Local SQLite schema version (PRAGMA user_version). Forward-only:
+ *  a database written by a NEWER app version is refused loudly instead
+ *  of being silently misread by an older build (docs/RELEASE.md). */
+export const LOCAL_SCHEMA_VERSION = 2;
+
 /** Bounded exponential backoff with jitter, capped at 5 minutes. */
 export function backoffMs(attempt: number, jitter = Math.random()): number {
   const capped = Math.min(Math.max(0, attempt - 1), BACKOFF_CAP_ATTEMPTS);
@@ -91,7 +111,8 @@ const toBooking = (r: BookingRow): LocalBooking => ({
 export function createLocalStore(db: SqlDb) {
   // Account isolation: exactly one owner is active at a time. Every read,
   // claim and write is scoped to it; other owners' rows are invisible and
-  // are wiped on sign-out / account switch (wipeOwnerData).
+  // are wiped on sign-out / account switch, except unsynced outbox ops
+  // which are retained in-namespace (see OUTBOX_RETENTION_MS).
   let ownerId = "local";
   const seqKey = () => `last_server_seq:${ownerId}`;
 
@@ -126,9 +147,25 @@ export function createLocalStore(db: SqlDb) {
         ["bookings", "owner_id", "ALTER TABLE bookings ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'"],
         ["outbox", "owner_id", "ALTER TABLE outbox ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'"],
         ["outbox", "last_error", "ALTER TABLE outbox ADD COLUMN last_error TEXT"],
+        ["outbox", "retained_at", "ALTER TABLE outbox ADD COLUMN retained_at INTEGER"],
+        ["outbox", "retain_until", "ALTER TABLE outbox ADD COLUMN retain_until INTEGER"],
       ] as const) {
         const cols = db.all<{ name: string }>(`PRAGMA table_info(${table})`);
         if (!cols.some((c) => c.name === column)) db.run(ddl);
+      }
+      db.run(
+        "CREATE INDEX IF NOT EXISTS outbox_retained_idx ON outbox(owner_id, retain_until)",
+      );
+      const ver = db.get<{ user_version: number }>("PRAGMA user_version");
+      const found = ver?.user_version ?? 0;
+      if (found > LOCAL_SCHEMA_VERSION) {
+        throw new Error(
+          `local database schema v${found} is newer than this app supports ` +
+            `(v${LOCAL_SCHEMA_VERSION}); update the app — downgrade is not supported`,
+        );
+      }
+      if (found < LOCAL_SCHEMA_VERSION) {
+        db.run(`PRAGMA user_version = ${LOCAL_SCHEMA_VERSION}`);
       }
     },
 
@@ -140,25 +177,136 @@ export function createLocalStore(db: SqlDb) {
     },
 
     /**
-     * Wipe one owner's local data (bookings, outbox, pull cursor).
-     * Called on sign-out and before adopting a different account, so the
-     * next person on a shared device sees nothing of the previous one.
-     * Slots are a public catalog and stay.
+     * Wipe one owner's local data on sign-out / account switch, WITHOUT
+     * losing unsynced writes (retention contract above): unsynced outbox
+     * ops + the entity rows they reference + the invoice counter stay in
+     * that owner's namespace, stamped retained until now +
+     * OUTBOX_RETENTION_MS, invisible to the next owner. Synced rows,
+     * inbox, prefs and the pull cursor are deleted (the cursor reset
+     * makes the returning owner re-pull server truth; version guards
+     * keep retained pending rows from regressing). Slots are a public
+     * catalog and stay. Returns what was retained, for UI/metrics.
      */
-    wipeOwnerData(owner: string): void {
-      db.transaction(() => {
-        db.run("DELETE FROM outbox WHERE owner_id = ?", [owner]);
-        db.run("DELETE FROM bookings WHERE owner_id = ?", [owner]);
-        db.run("DELETE FROM payments WHERE owner_id = ?", [owner]);
+    wipeOwnerData(
+      owner: string,
+      now: number = Date.now(),
+    ): { retainedOps: number; retainUntil: number | null } {
+      return db.transaction(() => {
+        const retainUntil = now + OUTBOX_RETENTION_MS;
+        // In-flight ops return to pending: the session that was sending
+        // them is gone; the server ledger dedupes by opId on resend.
+        db.run(
+          `UPDATE outbox
+           SET retained_at = ?, retain_until = ?,
+               status = CASE WHEN status = 'sending' THEN 'pending' ELSE status END,
+               lease_until = 0
+           WHERE owner_id = ?`,
+          [now, retainUntil, owner],
+        );
+        const retained =
+          db.get<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM outbox WHERE owner_id = ?",
+            [owner],
+          )?.n ?? 0;
+        // Delete synced entity rows; keep rows a retained op references.
+        db.run(
+          `DELETE FROM bookings WHERE owner_id = ?
+           AND id NOT IN (SELECT entity_id FROM outbox WHERE owner_id = ?)`,
+          [owner, owner],
+        );
+        db.run(
+          `DELETE FROM invoices WHERE owner_id = ?
+           AND id NOT IN (SELECT entity_id FROM outbox WHERE owner_id = ?)`,
+          [owner, owner],
+        );
+        db.run(
+          `DELETE FROM payments WHERE owner_id = ?
+           AND invoice_id NOT IN (SELECT id FROM invoices WHERE owner_id = ?)`,
+          [owner, owner],
+        );
+        db.run(
+          `DELETE FROM clients WHERE owner_id = ?
+           AND id NOT IN (SELECT entity_id FROM outbox WHERE owner_id = ?)
+           AND id NOT IN (SELECT client_id FROM invoices WHERE owner_id = ?)`,
+          [owner, owner, owner],
+        );
         db.run("DELETE FROM reminder_claims WHERE owner_id = ?", [owner]);
-        db.run("DELETE FROM invoices WHERE owner_id = ?", [owner]);
-        db.run("DELETE FROM clients WHERE owner_id = ?", [owner]);
         db.run("DELETE FROM notifications WHERE owner_id = ?", [owner]);
         db.run("DELETE FROM notification_prefs WHERE owner_id = ?", [owner]);
-        db.run("DELETE FROM counters WHERE owner_id = ?", [owner]);
+        // Counter survives only with retained ops: a returning owner must
+        // not re-allocate a local invoice number a retained invoice holds.
+        if (retained === 0) {
+          db.run("DELETE FROM counters WHERE owner_id = ?", [owner]);
+        }
         db.run("DELETE FROM sync_state WHERE key = ?", [
           `last_server_seq:${owner}`,
         ]);
+        return {
+          retainedOps: retained,
+          retainUntil: retained > 0 ? retainUntil : null,
+        };
+      });
+    },
+
+    /**
+     * Same owner signed back in: purge anything past its retention
+     * deadline first, then clear the retained stamps so the ops are
+     * claimable again. Returns ops restored.
+     */
+    restoreOwnerOutbox(owner: string, now: number = Date.now()): number {
+      return db.transaction(() => {
+        db.run(
+          "DELETE FROM outbox WHERE owner_id = ? AND retain_until IS NOT NULL AND retain_until < ?",
+          [owner, now],
+        );
+        const res = db.run(
+          `UPDATE outbox SET retained_at = NULL, retain_until = NULL
+           WHERE owner_id = ? AND retained_at IS NOT NULL`,
+          [owner],
+        );
+        return res.changes;
+      });
+    },
+
+    /**
+     * Retention deadline enforcement (call on app start + account
+     * switch): expired retained ops are deleted, and a non-active owner
+     * left with no ops loses their retained entity rows + counter too —
+     * the namespace does not linger forever on a shared device.
+     * Returns ops purged.
+     */
+    purgeExpiredRetainedOutbox(now: number = Date.now()): number {
+      return db.transaction(() => {
+        const owners = db.all<{ owner_id: string }>(
+          `SELECT DISTINCT owner_id FROM outbox
+           WHERE retain_until IS NOT NULL AND retain_until < ?`,
+          [now],
+        );
+        let purged = 0;
+        for (const { owner_id: owner } of owners) {
+          purged += db.run(
+            "DELETE FROM outbox WHERE owner_id = ? AND retain_until IS NOT NULL AND retain_until < ?",
+            [owner, now],
+          ).changes;
+          if (owner === ownerId) continue;
+          const left =
+            db.get<{ n: number }>(
+              "SELECT COUNT(*) AS n FROM outbox WHERE owner_id = ?",
+              [owner],
+            )?.n ?? 0;
+          if (left > 0) continue;
+          for (const table of [
+            "bookings", "payments", "invoices", "clients",
+            "reminder_claims", "notifications", "notification_prefs",
+            "counters",
+          ]) {
+            db.run(`DELETE FROM ${table} WHERE owner_id = ?`, [owner]);
+          }
+          db.run("DELETE FROM sync_state WHERE key = ?", [
+            `last_server_seq:${owner}`,
+          ]);
+        }
+        return purged;
       });
     },
 
@@ -180,7 +328,7 @@ export function createLocalStore(db: SqlDb) {
     listSlots(): Slot[] {
       return db
         .all<{ id: string; title: string; starts_at: number; capacity: number; taken: number }>(
-          "SELECT * FROM slots ORDER BY starts_at ASC",
+          "SELECT * FROM slots ORDER BY starts_at ASC LIMIT 500",
         )
         .map((r) => ({
           id: r.id,
@@ -194,7 +342,7 @@ export function createLocalStore(db: SqlDb) {
     listBookings(): LocalBooking[] {
       return db
         .all<BookingRow>(
-          "SELECT * FROM bookings WHERE owner_id = ? AND tombstone = 0 ORDER BY updated_at DESC",
+          "SELECT * FROM bookings WHERE owner_id = ? AND tombstone = 0 ORDER BY updated_at DESC LIMIT 500",
           [ownerId],
         )
         .map(toBooking);
@@ -298,7 +446,7 @@ export function createLocalStore(db: SqlDb) {
          SET status = 'sending', lease_until = ?, claim_owner = ?
          WHERE op_id IN (
            SELECT op_id FROM outbox
-           WHERE owner_id = ?
+           WHERE owner_id = ? AND retained_at IS NULL
              AND ((status = 'pending' AND next_attempt_at <= ?)
               OR (status = 'sending' AND lease_until < ?))
            ORDER BY created_at ASC LIMIT ?
@@ -417,7 +565,8 @@ export function createLocalStore(db: SqlDb) {
         `UPDATE outbox
          SET status = 'pending', attempts = 0, next_attempt_at = ?,
              lease_until = 0, last_error = NULL
-         WHERE owner_id = ? AND status IN ('pending', 'failed')`,
+         WHERE owner_id = ? AND retained_at IS NULL
+           AND status IN ('pending', 'failed')`,
         [now, ownerId],
       );
       return res.changes;
@@ -432,7 +581,7 @@ export function createLocalStore(db: SqlDb) {
     discardFailed(): number {
       return db.transaction(() => {
         const rows = db.all<{ op_id: string; entity_id: string }>(
-          "SELECT op_id, entity_id FROM outbox WHERE owner_id = ? AND status = 'failed'",
+          "SELECT op_id, entity_id FROM outbox WHERE owner_id = ? AND retained_at IS NULL AND status = 'failed'",
           [ownerId],
         );
         for (const r of rows) {
@@ -568,7 +717,7 @@ export function createLocalStore(db: SqlDb) {
 
     outboxCounts(): { pending: number; sending: number; failed: number } {
       const rows = db.all<{ status: string; n: number }>(
-        "SELECT status, COUNT(*) AS n FROM outbox WHERE owner_id = ? GROUP BY status",
+        "SELECT status, COUNT(*) AS n FROM outbox WHERE owner_id = ? AND retained_at IS NULL GROUP BY status",
         [ownerId],
       );
       const counts = { pending: 0, sending: 0, failed: 0 };
@@ -580,17 +729,93 @@ export function createLocalStore(db: SqlDb) {
       return counts;
     },
 
+    /**
+     * Outbox metrics for the active owner (sync-health UI / logs):
+     * depth by status, due-now count, oldest pending age, attempt
+     * pressure, next scheduled attempt, per-type depth — plus the
+     * retained-namespace totals (counts + soonest expiry only, never
+     * another owner's op contents).
+     */
+    outboxMetrics(now: number = Date.now()): OutboxMetrics {
+      const agg = db.get<{
+        pending: number; sending: number; failed: number; due: number;
+        oldest_created_at: number | null; next_attempt_at: number | null;
+        max_attempts: number; total_attempts: number;
+      }>(
+        `SELECT
+           COALESCE(SUM(status = 'pending'), 0) AS pending,
+           COALESCE(SUM(status = 'sending'), 0) AS sending,
+           COALESCE(SUM(status = 'failed'), 0) AS failed,
+           COALESCE(SUM(status = 'pending' AND next_attempt_at <= ?), 0) AS due,
+           MIN(CASE WHEN status = 'pending' THEN created_at END) AS oldest_created_at,
+           MIN(CASE WHEN status = 'pending' AND next_attempt_at > ? THEN next_attempt_at END) AS next_attempt_at,
+           COALESCE(MAX(attempts), 0) AS max_attempts,
+           COALESCE(SUM(attempts), 0) AS total_attempts
+         FROM outbox WHERE owner_id = ? AND retained_at IS NULL`,
+        [now, now, ownerId],
+      );
+      const byType: Record<string, number> = {};
+      for (const r of db.all<{ type: string; n: number }>(
+        `SELECT type, COUNT(*) AS n FROM outbox
+         WHERE owner_id = ? AND retained_at IS NULL GROUP BY type`,
+        [ownerId],
+      )) {
+        byType[r.type] = r.n;
+      }
+      const retained = db.get<{ n: number; soonest: number | null }>(
+        `SELECT COUNT(*) AS n, MIN(retain_until) AS soonest FROM outbox
+         WHERE retained_at IS NOT NULL`,
+      );
+      const pending = agg?.pending ?? 0;
+      const sending = agg?.sending ?? 0;
+      const failed = agg?.failed ?? 0;
+      return {
+        pending,
+        sending,
+        failed,
+        total: pending + sending + failed,
+        due: agg?.due ?? 0,
+        oldestPendingAgeMs:
+          agg?.oldest_created_at != null
+            ? Math.max(0, now - agg.oldest_created_at)
+            : null,
+        nextAttemptAt: agg?.next_attempt_at ?? null,
+        maxAttempts: agg?.max_attempts ?? 0,
+        totalAttempts: agg?.total_attempts ?? 0,
+        byType,
+        retainedTotal: retained?.n ?? 0,
+        retainedSoonestExpiry: retained?.soonest ?? null,
+      };
+    },
+
     /** Most recent sync error for the active owner (UI banner), if any. */
     lastOutboxError(): string | null {
       const row = db.get<{ last_error: string | null }>(
         `SELECT last_error FROM outbox
-         WHERE owner_id = ? AND last_error IS NOT NULL
+         WHERE owner_id = ? AND retained_at IS NULL AND last_error IS NOT NULL
          ORDER BY created_at DESC LIMIT 1`,
         [ownerId],
       );
       return row?.last_error ?? null;
     },
   };
+}
+
+export interface OutboxMetrics {
+  pending: number;
+  sending: number;
+  failed: number;
+  total: number;
+  /** Pending ops whose backoff has elapsed (claimable right now). */
+  due: number;
+  oldestPendingAgeMs: number | null;
+  nextAttemptAt: number | null;
+  maxAttempts: number;
+  totalAttempts: number;
+  byType: Record<string, number>;
+  /** Unsynced ops retained in other owners' namespaces after a wipe. */
+  retainedTotal: number;
+  retainedSoonestExpiry: number | null;
 }
 
 export type LocalStore = ReturnType<typeof createLocalStore>;
@@ -608,6 +833,9 @@ export interface SyncReport {
   conflicts: number;
   pulled: number;
   transportFailed: boolean;
+  /** Wall time of the round + outbox depth after it (sync metrics). */
+  durationMs: number;
+  outbox: OutboxMetrics;
 }
 
 /** One push+pull round. Safe to call concurrently: the claim is atomic. */
@@ -625,7 +853,10 @@ export async function syncOnce(
     conflicts: 0,
     pulled: 0,
     transportFailed: false,
+    durationMs: 0,
+    outbox: store.outboxMetrics(now),
   };
+  const startedAt = Date.now();
 
   const ops = store.claimOutbox({
     now,
@@ -652,6 +883,8 @@ export async function syncOnce(
         err instanceof Error ? err.message : String(err),
       );
       report.transportFailed = true;
+      report.durationMs = Date.now() - startedAt;
+      report.outbox = store.outboxMetrics(now);
       return report;
     }
   }
@@ -663,5 +896,7 @@ export async function syncOnce(
   } catch {
     report.transportFailed = true;
   }
+  report.durationMs = Date.now() - startedAt;
+  report.outbox = store.outboxMetrics(now);
   return report;
 }

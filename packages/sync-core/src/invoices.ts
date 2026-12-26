@@ -269,8 +269,10 @@ export function createInvoicesLocal(
 
     listClients(search = ""): LocalClient[] {
       const rows = db.all<ClientRow & { search_key: string }>(
+        // Tier-S cap (docs/performance.md): Arabic search normalizes in JS
+        // over this capped, owner-scoped set — never an unbounded table.
         `SELECT id, name, phone, version, updated_at, search_key FROM clients
-         WHERE owner_id = ? AND tombstone = 0 ORDER BY updated_at DESC`,
+         WHERE owner_id = ? AND tombstone = 0 ORDER BY updated_at DESC LIMIT 1000`,
         [owner()],
       );
       const clients = rows.map((r) => ({
@@ -651,7 +653,7 @@ export function createInvoicesLocal(
         }>(
           `SELECT id, amount_minor, method, idempotency_key, created_at
            FROM payments WHERE owner_id = ? AND invoice_id = ?
-           ORDER BY created_at ASC`,
+           ORDER BY created_at ASC LIMIT 500`,
           [owner(), invoiceId],
         )
         .map((r) => ({

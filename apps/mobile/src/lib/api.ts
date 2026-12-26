@@ -1,5 +1,11 @@
-import type { Contract } from "@sahlkit/contract";
-import { syncOnce, type SyncReport } from "@sahlkit/sync-core";
+import {
+  API_CONTRACT_VERSION,
+  CLIENT_VERSION_HEADER,
+  CONTRACT_VERSION_HEADER,
+  type Contract,
+} from "@sahlkit/contract";
+import { newId, syncOnce, type SyncReport } from "@sahlkit/sync-core";
+import Constants from "expo-constants";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
@@ -15,7 +21,16 @@ const link = new RPCLink({
   url: `${env.apiUrl}/rpc`,
   headers: async () => {
     const cookie = await getAuthCookie();
-    return cookie ? { cookie } : {};
+    return {
+      // Release/upgrade contract (docs/RELEASE.md): the API answers 426
+      // when this contract version falls outside its supported window.
+      [CONTRACT_VERSION_HEADER]: String(API_CONTRACT_VERSION),
+      [CLIENT_VERSION_HEADER]: Constants.expoConfig?.version ?? "0.0.0",
+      // Fresh validated-format id per request (server replaces anything
+      // outside [A-Za-z0-9_-]{8,128} instead of reflecting it).
+      "x-request-id": newId("req"),
+      ...(cookie ? { cookie } : {}),
+    };
   },
 });
 
@@ -31,6 +46,8 @@ const emptyReport = (skippedNoAuth: boolean): SyncNowReport => ({
   conflicts: 0,
   pulled: 0,
   transportFailed: false,
+  durationMs: 0,
+  outbox: store.outboxMetrics(),
   skippedNoAuth,
 });
 

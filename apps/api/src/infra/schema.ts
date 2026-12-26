@@ -176,7 +176,23 @@ export const reminderClaims = sqliteTable("reminder_claims", {
   createdAt: integer("created_at").notNull(),
 });
 
+/** Better Auth rate-limit storage (database-backed, not per-isolate). */
+export const rateLimit = sqliteTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: integer("last_request").notNull(),
+});
+
+/** RPC fixed-window rate-limit counters (adapters/http.ts). */
+export const rpcRateLimits = sqliteTable("rpc_rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  windowStart: integer("window_start").notNull(),
+});
+
 export const schema = {
+  rateLimit,
   user,
   session,
   account,

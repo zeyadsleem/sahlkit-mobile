@@ -299,7 +299,7 @@ export async function listSlots(db: ServerDb): Promise<Slot[]> {
     starts_at: number;
     capacity: number;
     taken: number;
-  }>("SELECT * FROM slots ORDER BY starts_at ASC");
+  }>("SELECT * FROM slots ORDER BY starts_at ASC LIMIT 500");
   return rows.map((r) => ({
     id: r.id,
     title: r.title,

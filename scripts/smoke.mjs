@@ -7,7 +7,7 @@
  *   3. Expo export output, IF present (apps/mobile/dist): metadata +
  *      a JS bundle exist and are non-empty. Absent = SKIP with the exact
  *      command to produce it, never a fake pass.
- *   4. API health, IF reachable: GET $API_URL/health (default
+ *   4. API health, IF reachable: GET $API_URL/health/live (default
  *      http://localhost:8787) must be 200 { ok: true }. Unreachable =
  *      SKIP (the app is local-first; a stopped API is not a failure).
  *
@@ -102,19 +102,35 @@ if (!existsSync(dist)) {
 
 // 4. API health, if an API is actually listening.
 try {
-  const res = await fetch(`${apiUrl}/health`, {
+  const res = await fetch(`${apiUrl}/health/live`, {
     signal: AbortSignal.timeout(3_000),
   });
   const body = await res.json().catch(() => null);
   if (res.status === 200 && body?.ok === true) {
-    pass("api health", `${apiUrl}/health ok (authEnabled=${body.authEnabled})`);
+    pass("api liveness", `${apiUrl}/health/live ok (authEnabled=${body.authEnabled}, contract=${body.contractVersion})`);
   } else {
-    fail("api health", `${apiUrl}/health -> ${res.status} ${JSON.stringify(body)}`);
+    fail("api liveness", `${apiUrl}/health/live -> ${res.status} ${JSON.stringify(body)}`);
+  }
+  const ready = await fetch(`${apiUrl}/health/ready`, {
+    signal: AbortSignal.timeout(3_000),
+  }).catch(() => null);
+  const readyBody = await ready?.json().catch(() => null);
+  if (ready?.status === 200 && readyBody?.ok === true) {
+    pass("api readiness", `${apiUrl}/health/ready ok (db+schema)`);
+  } else if (ready) {
+    // Reachable but not ready = DB down or migrations missing. Strict
+    // mode fails; otherwise warn loudly without masking liveness.
+    const detail = `${apiUrl}/health/ready -> ${ready.status} ${JSON.stringify(readyBody)} (apply migrations: pnpm --filter @sahlkit/api db:migrate:local)`;
+    if (strict) fail("api readiness", detail);
+    else { skips += 1; console.log(`WARN  api readiness — ${detail}`); }
   }
   // Fail-closed proof: protected RPC without a session must not be 200.
   const rpc = await fetch(`${apiUrl}/rpc/sync/pull`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-sahlkit-contract-version": "1",
+    },
     body: JSON.stringify({ json: { sinceSeq: 0 } }),
     signal: AbortSignal.timeout(3_000),
   }).catch(() => null);
@@ -127,7 +143,7 @@ try {
 } catch {
   skip(
     "api health",
-    `${apiUrl}/health unreachable — start it with: pnpm dev:api (local-first app does not need it)`,
+    `${apiUrl}/health/live unreachable — start it with: pnpm dev:api (local-first app does not need it)`,
   );
 }
 

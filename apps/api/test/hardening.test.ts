@@ -164,7 +164,10 @@ describe("fail-closed dev user gate (P0)", () => {
       url,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "x-sahlkit-contract-version": "1",
+        },
         body: JSON.stringify({ json: { ops: [createOp(9)] } }),
       },
       { DB: fakeDb, ...env } as Env,
@@ -206,14 +209,15 @@ describe("fail-closed dev user gate (P0)", () => {
   });
 
   it("only development + ALLOW_DEV_USER=true + localhost admits the dev user", async () => {
-    // 500 (fake DB throws) proves the request passed auth as dev-user;
+    // 503 (rate-limiter storage throws on the fake DB, authenticated
+    // work fails closed) proves the request passed auth as dev-user;
     // every other combination above stopped at 401.
     expect(
       await pushStatus(
         { ENVIRONMENT: "development", ALLOW_DEV_USER: "true" },
         "http://localhost:8787/rpc/sync/push",
       ),
-    ).toBe(500);
+    ).toBe(503);
     expect(
       isExplicitLocalDev(
         { DB: fakeDb, ENVIRONMENT: "development", ALLOW_DEV_USER: "true" },

@@ -12,8 +12,16 @@ Rules for agents working in this template (inherited from the workspace AGENTS.m
 - **Secrets**: never in the mobile bundle, never in MMKV; SecureStore on device, `.dev.vars`/wrangler secrets on the server. `.env.example` documents names only.
 - **Honesty**: demo data is labeled demo; limits (Expo Go vs dev build, EAS paid tiers, D1 no RLS) are documented, not hidden. Verify before claiming done: `pnpm check` + a live API smoke.
 - **Fail-closed defaults**: shipped config must never open unauthenticated access (production + `ALLOW_DEV_USER=false` in wrangler.toml; dev user only behind development + explicit opt-in + localhost, as member). Any new dev bypass needs the same triple gate and an HTTP-level test.
-- **Account isolation**: local rows carry `owner_id`; sign-out/switch/expiry wipe the previous owner and unregister push. Never list/claim/sync another owner's rows.
+- **Account isolation**: local rows carry `owner_id`; sign-out/switch/expiry wipe the previous owner's synced data and unregister push, but **unsynced outbox ops are retained in-namespace for 30 days** (invisible/unclaimable by others, restored on same-account return, purged only after the deadline) — a wipe must never lose an unconfirmed write. Never list/claim/sync another owner's rows.
+- **Ops contract**: `/health/live` (no DB) ≠ `/health/ready` (DB + schema); auth+RPC rate limits durable in D1 (never in-memory); request-ids validated before echo/log; contract-version window answers 426 outside it (docs/RELEASE.md).
 - **Outbox never dies**: transient failures requeue with capped backoff + recorded error + manual retry; terminal `failed` is legacy-only, discard is an explicit user action.
 - **Atomic server writes**: multi-write ops are one D1 batch; derive cross-statement values in SQL (claim stamps/tokens, json_object), never read-then-write in JS.
 - **UX states are part of done**: loading/empty/error, pull-to-refresh, sync on reconnect, theme/locale/RTL restored before first render, bundled Arabic font, 44px touch targets, separate sign-in/sign-up/forgot modes.
 - **Images auto-optimize, never reject the source** (docs/assets.md): originals go in `apps/mobile/assets-src/images/` (any size), `pnpm optimize:assets` (sharp) generates ≤200KB WebP variants in `assets/images/`, render only via `AppImage` (expo-image, required aspectRatio, memory-disk cache, recyclingKey in FlashList). `pnpm check:assets` gates output only (bundled/exported >200KB, inline base64 >8KB; icon/splash PNG exempt to 2MB).
+- **Performance (speed-engineer, essential 2026-12-26)**: profile in
+  docs/performance.md (tier S default); FK + user_id/owner_id lead an
+  index on every table, every list SELECT carries a LIMIT (change feed
+  cursor 500), no awaited SELECT in a loop (claim writes exempt), images
+  via asset pipeline, TanStack Query staleTime per data class (money
+  never cached), loading/empty/error part of done. `pnpm check:perf`
+  is a CI gate; exceptions need `// perf-allow: <reason>`.

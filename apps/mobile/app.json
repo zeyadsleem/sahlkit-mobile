@@ -32,6 +32,9 @@
     "scheme": "sahlkit",
     "slug": "sahlkit-mobile",
     "userInterfaceStyle": "automatic",
-    "version": "0.1.0"
+    "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    }
   }
 }

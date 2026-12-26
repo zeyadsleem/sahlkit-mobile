@@ -24,6 +24,14 @@ export function useSlots() {
   });
 }
 
+/** Sync-health metrics: depth, due, oldest age, attempts, retained. */
+export function useOutboxMetrics() {
+  return useQuery({
+    queryKey: ["outbox-metrics"],
+    queryFn: async () => store.outboxMetrics(),
+  });
+}
+
 export function useOutboxCounts() {
   return useQuery({
     queryKey: ["outbox"],
@@ -37,6 +45,7 @@ function useInvalidate() {
     void queryClient.invalidateQueries({ queryKey: ["bookings"] });
     void queryClient.invalidateQueries({ queryKey: ["slots"] });
     void queryClient.invalidateQueries({ queryKey: ["outbox"] });
+    void queryClient.invalidateQueries({ queryKey: ["outbox-metrics"] });
     void queryClient.invalidateQueries({ queryKey: ["outbox-error"] });
     void queryClient.invalidateQueries({ queryKey: ["invoices"] });
     void queryClient.invalidateQueries({ queryKey: ["clients"] });

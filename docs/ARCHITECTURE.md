@@ -44,7 +44,8 @@ Effect is a **core services-layer tool on the server** because agents write this
 - Outbox claim is one atomic `UPDATE ... RETURNING` with a lease; expired leases are reclaimable (crash recovery); two runners never send the same op.
 - Push: client-generated `opId` idempotency keys. Server claims the key in `applied_ops` **before** acting; replays return the original result; in-flight duplicates get `conflict` and the client requeues with capped backoff (≤5 min). **Transient failures never kill an op** — it stays pending with its last error recorded, a manual-retry banner in the UI, and explicit discard as the only unsent exit. A server claim whose owner crashed (result NULL after 60s) is taken over safely under the same SQL guards.
 - Server writes are atomic: each op is ONE D1 `db.batch()` (booking + seat counter + change feed + idempotency result). Batch statements cannot see each other's results, so cross-statement values are derived inside SQL — `slots.last_claim_op` stamp for confirmed/rejected, `bookings.claim_token` guard for change/result, `json_object` payloads. A failed batch rolls back everything and releases the claim for a clean retry.
-- Account isolation on device: every local row carries `owner_id`; reads/claims/writes are scoped to the active owner, and sign-out / account switch / session expiry wipe the previous owner's rows + pull cursor and clear the query cache. Signed-out sync is skipped, not attempted.
+- Account isolation on device: every local row carries `owner_id`; reads/claims/writes are scoped to the active owner, and sign-out / account switch / session expiry wipe the previous owner's synced rows + pull cursor and clear the query cache. **Unsynced outbox ops are retained, never wiped**: they stay in the previous owner's namespace stamped `retained_at`/`retain_until` (30 days, `OUTBOX_RETENTION_MS`), with the entity rows they reference and the invoice counter, invisible + unclaimable by other owners, restored when the same owner returns, purged only after the deadline (`purgeExpiredRetainedOutbox` on app start + account switch). Signed-out sync is skipped, not attempted.
+- Outbox metrics: `store.outboxMetrics()` (depth by status, due-now, oldest pending age, attempt pressure, next attempt, per-type depth, retained-namespace totals) + `SyncReport.durationMs`/`outbox` after every round; `useOutboxMetrics` exposes it to the UI.
 - Booking/money conflicts are **conditional claims in SQL** (`UPDATE slots SET taken = taken + 1 WHERE taken < capacity`), never last-write-wins. Cancel is a conditional status transition; the seat is freed only by the request that flips the row.
 - Pull: `server_seq` cursor, upsert guarded by `WHERE excluded.version > bookings.version` so stale/out-of-order responses cannot overwrite newer state. Tombstones propagate deletes.
 
@@ -92,6 +93,13 @@ offline-first. Ops ride the same outbox/ledger: `client.upsert`,
 - **Dashboard**: month income / due / overdue aggregated in SQL on device
   (offline) and via `invoices.dashboard` oRPC + Effect program on the
   server, both bucketed by owner-timezone day/month keys.
+
+## Operations: health, rate limits, request ids, versions
+
+- **Liveness ≠ readiness**: `GET /health/live` (and `/health` for existing monitors) answers without touching the DB; `GET /health/ready` verifies D1 + migrated core tables (incl. rate-limit tables) and returns 503 with per-check status when not ready. Point restart probes at live, traffic/deploy gates at ready.
+- **Rate limits are durable in D1, never per-isolate memory**: Better Auth runs with `rateLimit: { enabled: true, storage: "database", customRules }` (sign-in 10/5min, sign-up 10/h, password-reset 5/h per IP; `rate_limit` table). RPC uses a fixed-window atomic upsert (`rpc_rate_limits`): 300/min per user, 120/min sync-push, 60/min unauthenticated IP (`RPC_RATE_LIMIT_MAX` overrides); 429 carries `Retry-After` + `ratelimit-*` headers. Limiter storage failure fails authenticated work closed (503) and never weakens the 401 path.
+- **request-id**: client ids are echoed/logged only if they match `[A-Za-z0-9_-]{8,128}`; anything else is replaced with a fresh UUID, never reflected (log-injection safe). The validated id is merged into oRPC/Better-Auth sub-handler responses too.
+- **Release/upgrade contract**: see [RELEASE.md](RELEASE.md) — contract-version window with 426 `upgrade_required`, forward-only migrations, local `PRAGMA user_version` downgrade refusal, runtime-version OTA policy.
 
 ## Deploy: wrangler by default, Alchemy optional
 

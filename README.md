@@ -64,7 +64,7 @@ Sign-in, sign-up, and forgot-password are separate explicit modes in Settings. P
 
 ## Account isolation on the device
 
-Local rows belong to one owner (signed-in user id, or `local` before sign-in). Sign-out, account switch, and session expiry **wipe** the previous owner's bookings/outbox/pull cursor and clear the query cache before adopting the next account; push tokens are unregistered server-side on sign-out. Consequence by design: bookings made signed-out do not carry into an account — sign in first, then book, to sync. Signed-out sync is skipped entirely (ops stay pending, attempts untouched).
+Local rows belong to one owner (signed-in user id, or `local` before sign-in). Sign-out, account switch, and session expiry **wipe** the previous owner's synced bookings/invoices/inbox/pull cursor and clear the query cache before adopting the next account; push tokens are unregistered server-side on sign-out. **Unsynced outbox ops are never wiped**: they stay in the previous owner's namespace for 30 days (invisible/unclaimable by anyone else) and resume syncing when the same account returns; only the retention deadline purges them. Consequence by design: bookings made signed-out do not carry into an account — sign in first, then book, to sync. Signed-out sync is skipped entirely (ops stay pending, attempts untouched).
 
 ## The example: bookings with atomic claims
 

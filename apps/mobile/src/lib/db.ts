@@ -48,6 +48,11 @@ export function initDb(): void {
   // Account isolation: restore which account owns the local data before
   // any screen reads it ("local" until first sign-in).
   store.setOwner(settings.get("ownerId") ?? "local");
+  // Retention deadline: expired retained outbox namespaces are purged
+  // on every app start; the active owner's ops are restored if a wipe
+  // stamped them before a crash could adopt the next owner.
+  store.purgeExpiredRetainedOutbox();
+  store.restoreOwnerOutbox(store.getOwner());
   // Declared demo seed so the example works offline on first run.
   // Mirrors apps/api/migrations/0001_init.sql; server list overwrites it.
   if (store.listSlots().length === 0) {

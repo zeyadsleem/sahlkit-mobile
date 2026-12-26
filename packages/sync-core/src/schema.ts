@@ -62,6 +62,14 @@ export const outbox = sqliteTable("outbox", {
    *  Transient failures NEVER kill an op: it stays pending with capped
    *  backoff until it succeeds or the user discards it. */
   lastError: text("last_error"),
+  /** Account-wipe retention (explicit namespace contract): when the owner
+   *  signs out / is switched away with unsynced ops, the ops are NOT
+   *  deleted. They stay in this owner's namespace (owner_id), stamped
+   *  retained_at/retain_until, invisible and unclaimable by any other
+   *  owner, restored when the same owner returns, and purged only after
+   *  retain_until passes (OUTBOX_RETENTION_MS in engine.ts). */
+  retainedAt: integer("retained_at"),
+  retainUntil: integer("retain_until"),
   createdAt: integer("created_at").notNull(),
 });
 
@@ -89,9 +97,11 @@ CREATE TABLE IF NOT EXISTS outbox (
   base_version INTEGER NOT NULL, payload_json TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
   next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0,
-  claim_owner TEXT, last_error TEXT, created_at INTEGER NOT NULL
+  claim_owner TEXT, last_error TEXT, retained_at INTEGER, retain_until INTEGER,
+  created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS outbox_due_idx ON outbox(owner_id, status, next_attempt_at, created_at);
+CREATE INDEX IF NOT EXISTS outbox_retained_idx ON outbox(owner_id, retain_until);
 CREATE INDEX IF NOT EXISTS bookings_owner_idx ON bookings(owner_id, tombstone, updated_at);
 CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
@@ -205,6 +215,7 @@ CREATE TABLE IF NOT EXISTS clients (
   version INTEGER NOT NULL DEFAULT 0, tombstone INTEGER NOT NULL DEFAULT 0,
   server_seq INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS clients_owner_idx ON clients(owner_id, tombstone, updated_at);
 CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL DEFAULT 'local',
   client_id TEXT NOT NULL, local_number INTEGER NOT NULL,

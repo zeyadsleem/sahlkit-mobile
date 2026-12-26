@@ -235,16 +235,21 @@ describe("acceptance: account isolation on a shared device", () => {
     const bInvoice = addClientAndInvoice(2);
     expect(bInvoice.localNumber).toBe(1);
 
-    // Sign-out wipe of A (adoptOwner/signOutAndWipe call this) removes
-    // A's data entirely while B's stays untouched.
-    store.wipeOwnerData("user_a");
-    store.setOwner("user_a");
-    expect(store.listInvoices({ now: NOW })).toHaveLength(0);
-    expect(store.listClients()).toHaveLength(0);
-    expect(store.listNotifications()).toHaveLength(0);
-    expect(store.outboxCounts().pending).toBe(0);
+    // Sign-out wipe of A (adoptOwner/signOutAndWipe call this): inbox is
+    // wiped and B stays untouched, but A's UNSYNCED invoice/client ops
+    // are retained in A's namespace — a wipe never loses a write the
+    // server has not confirmed (retention contract, 30 days).
+    const wipe = store.wipeOwnerData("user_a", NOW);
+    expect(wipe.retainedOps).toBeGreaterThan(0);
     store.setOwner("user_b");
     expect(store.listInvoices({ now: NOW })).toHaveLength(1);
+    expect(store.outboxMetrics(NOW).retainedTotal).toBe(wipe.retainedOps);
+    store.setOwner("user_a");
+    expect(store.listInvoices({ now: NOW })).toHaveLength(1); // retained
+    expect(store.listNotifications()).toHaveLength(0); // inbox wiped
+    expect(store.outboxCounts().pending).toBe(0); // retained, not claimable
+    expect(store.restoreOwnerOutbox("user_a", NOW + 1_000)).toBe(wipe.retainedOps);
+    expect(store.outboxCounts().pending).toBe(wipe.retainedOps);
   });
 });
 

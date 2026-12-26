@@ -294,24 +294,28 @@ describe("clients, Arabic search, inbox + preferences", () => {
     ).toBe(false);
   });
 
-  it("owner isolation: wipe removes invoices/clients/inbox/counters", () => {
+  it("owner isolation: wipe clears inbox; unsynced invoice+counter retained in-namespace", () => {
     createInvoice(1);
     store.setOwner("user_2");
     expect(store.listInvoices({ now: NOW })).toHaveLength(0);
     expect(store.listClients()).toHaveLength(0);
     store.setOwner("local");
     expect(store.listInvoices({ now: NOW })).toHaveLength(1);
-    store.wipeOwnerData("local");
-    expect(store.listInvoices({ now: NOW })).toHaveLength(0);
+    const wipe = store.wipeOwnerData("local", NOW);
+    expect(wipe.retainedOps).toBeGreaterThan(0);
+    // Unsynced invoice retained (not lost); inbox wiped.
+    expect(store.listInvoices({ now: NOW })).toHaveLength(1);
     expect(store.unreadNotificationCount()).toBe(0);
-    // Counter wiped too: numbering restarts for the next owner session.
+    // Counter retained with the ops: numbering continues, never
+    // re-allocates a local number the retained invoice already holds.
+    store.restoreOwnerOutbox("local", NOW + 1_000);
     store.upsertClient({ id: "cl_9", opId: "op_cl_9", name: "عميل", now: NOW });
     const fresh = store.createInvoice({
       id: "inv_9", opId: "op_inv_9", clientId: "cl_9",
       lines: [{ description: "x", qtyMilli: 1000, unitPriceMinor: 100 }],
       dueDay: "2026-12-30", now: NOW,
     });
-    expect(fresh.localNumber).toBe(1);
+    expect(fresh.localNumber).toBe(2);
   });
 });
 

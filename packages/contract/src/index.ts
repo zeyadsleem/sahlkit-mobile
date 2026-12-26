@@ -11,6 +11,20 @@ import { z } from "zod";
  * are `YYYY-MM-DD` in the client's timezone. See @sahlkit/core.
  */
 
+/**
+ * Release/upgrade contract (docs/RELEASE.md). The wire contract carries
+ * an integer major version; the mobile client sends it on every RPC as
+ * `x-sahlkit-contract-version` (plus `x-sahlkit-client-version` for
+ * logs/support). The API serves [MIN_SUPPORTED, CURRENT] and answers
+ * 426 upgrade_required outside that window — never a silent misparse.
+ * Bump CURRENT only on a breaking wire change; raise MIN_SUPPORTED only
+ * when old clients may no longer sync (they keep working local-first).
+ */
+export const API_CONTRACT_VERSION = 1;
+export const MIN_SUPPORTED_CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION_HEADER = "x-sahlkit-contract-version";
+export const CLIENT_VERSION_HEADER = "x-sahlkit-client-version";
+
 export const bookingStatusSchema = z.enum([
   "pending",
   "confirmed",
@@ -157,7 +171,14 @@ export type Slot = z.infer<typeof slotSchema>;
 export const contract = {
   health: oc
     .input(z.object({}).optional())
-    .output(z.object({ ok: z.boolean(), authEnabled: z.boolean() })),
+    .output(
+      z.object({
+        ok: z.boolean(),
+        authEnabled: z.boolean(),
+        contractVersion: z.number().int(),
+        minContractVersion: z.number().int(),
+      }),
+    ),
   slots: {
     list: oc
       .input(z.object({}).optional())

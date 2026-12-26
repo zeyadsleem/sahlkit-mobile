@@ -30,9 +30,17 @@ backs on device) with a fake transport:
 - **Outbox never dies**: 25 consecutive transport failures — ops stay
   pending, backoff is capped (≤ 5 min), the error is surfaced for the
   UI, manual retry revives, and discard never touches live pending ops.
-- **Account isolation**: a second account sees no rows/inbox/outbox of
-  the first and its numbering starts at 1; sign-out wipe removes the
-  previous owner's rows, outbox and counters, leaving the other intact.
+- **Account isolation + retention**: a second account sees no
+  rows/inbox/outbox of the first and its numbering starts at 1;
+  sign-out wipe removes the previous owner's synced rows/inbox/cursor
+  but **retains unsynced outbox ops in-namespace for 30 days**
+  (unclaimable by others, restored on same-account return, purged
+  after the deadline), leaving the other owner intact.
+- **Ops** (`apps/api/test/ops.test.ts`): request-id validation
+  (valid echoed, invalid replaced), liveness 200 with DB down vs
+  readiness 503/200 + missing-table names, contract-version 426
+  window, RPC rate limit (10 parallel vs limit 5 → exactly 5 allowed;
+  HTTP 429 + Retry-After), auth rate limit (10 sign-ins then 429).
 - **Gapless numbering**: 30 parallel creates get exactly 1..30; replaying
   an invoice id consumes no number. (Server side: 20 parallel creates
   get gapless 1..20 in `apps/api/test/invoices-sync.test.ts`.)
@@ -148,3 +156,13 @@ the app is local-first — and a failure only in strict mode.
 - Screen compatibility is a static/token gate, not visual regression:
   it cannot catch a misaligned icon or an ugly wrap. Check 320px +
   Arabic + dark on a real phone (the flows' screenshots help).
+
+## Observability — evlog + Axiom (core, degraded-safe)
+
+`apps/api/src/adapters/observability.ts`: evlog wide events are the
+API's observability core, Axiom (`evlog/axiom`) the standard drain.
+Without `AXIOM_API_KEY` + `AXIOM_DATASET` it is console-only
+structured JSON (Workers Logs, `[observability] enabled` in
+wrangler.toml) and never breaks boot; with both, events also drain
+to Axiom. No secrets/PII/bodies; error names only. Mode resolution
+is unit-tested (`apps/api/test/observability.test.ts`).

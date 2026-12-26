@@ -21,6 +21,13 @@ export interface Env {
    *  in development and password reset is a declared degraded mode in
    *  production (no email provider signup is forced by the template). */
   RESET_EMAIL_WEBHOOK_URL?: string;
+  /** evlog Axiom drain (optional): both set = Axiom, else console-only. */
+  AXIOM_API_KEY?: string;
+  AXIOM_DATASET?: string;
+  AXIOM_ORG_ID?: string;
+  /** Optional RPC rate-limit override (requests per minute per identity).
+   *  Default 300 (60 unauthenticated, 120 for sync push). */
+  RPC_RATE_LIMIT_MAX?: string;
 }
 
 /**
@@ -93,6 +100,24 @@ export function createAuth(env: Env) {
     user: {
       additionalFields: {
         role: { type: "string", required: false, input: false },
+      },
+    },
+    // Rate limits are explicit and durable: enabled in EVERY environment
+    // (Better Auth defaults to production-only + per-isolate memory,
+    // which neither protects local/staging nor survives isolate churn).
+    // Database storage = atomic increments in D1 (rate_limit table,
+    // migration 0005); credential endpoints get strict custom rules.
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 100,
+      storage: "database",
+      customRules: {
+        "/sign-in/email": { window: 300, max: 10 },
+        "/sign-up/email": { window: 3600, max: 10 },
+        "/request-password-reset": { window: 3600, max: 5 },
+        "/reset-password": { window: 3600, max: 10 },
+        "/change-password": { window: 3600, max: 10 },
       },
     },
     trustedOrigins: ["sahlkit://", "exp://"],
