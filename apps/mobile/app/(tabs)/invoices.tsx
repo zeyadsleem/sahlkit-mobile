@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Pressable, RefreshControl, TextInput, View } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
 import { InvoiceCard } from "@/features/invoices/components/InvoiceCard";
+import { identity } from "@/lib/identity";
 import {
   useAddClient,
   useClients,
@@ -176,7 +177,7 @@ export default function InvoicesScreen() {
           onPress={() => router.navigate("/notifications")}
           className="h-11 min-w-[44px] flex-row items-center justify-center gap-1 rounded-full border border-neutral-300 px-2 dark:border-neutral-700"
         >
-          <Bell size={20} color="#0f766e" />
+          <Bell size={20} color={identity.primary} />
           {(unread.data ?? 0) > 0 ? (
             <AppText className="text-sm font-semibold text-neutral-900 dark:text-neutral-50">
               {unread.data}
@@ -378,14 +379,14 @@ export default function InvoicesScreen() {
           <RefreshControl
             refreshing={sync.isPending}
             onRefresh={() => sync.mutate()}
-            tintColor="#0f766e"
-            colors={["#0f766e"]}
+            tintColor={identity.primary}
+            colors={[identity.primary]}
           />
         }
         renderItem={({ item }) => <InvoiceCard invoice={item} />}
         ListEmptyComponent={
           <View testID="invoices-empty" className="mt-10 items-center gap-3 px-6">
-            <ReceiptText size={40} color="#0f766e" />
+            <ReceiptText size={40} color={identity.primary} />
             <AppText className="text-center text-base text-neutral-500 dark:text-neutral-400">
               {t("noInvoices")}
             </AppText>

@@ -7,8 +7,8 @@ module.exports = {
     extend: {
       colors: {
         brand: {
-          DEFAULT: "#0f766e",
-          dark: "#2dd4bf",
+          DEFAULT: require("./src/lib/identity.json").primary,
+          dark: require("./src/lib/identity.json").primaryDark,
         },
       },
     },

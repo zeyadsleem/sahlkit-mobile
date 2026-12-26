@@ -4,6 +4,7 @@ import { MessageCircle, Send } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, Pressable, TextInput, View } from "react-native";
 import { AppText, Badge, Button, Card } from "@/components/ui";
+import { identity } from "@/lib/identity";
 import {
   useClaimReminder,
   useRecordPayment,
@@ -139,11 +140,11 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
             onPress={submitReminder}
             className="min-h-[44px] flex-row items-center justify-center gap-2 rounded-xl border border-neutral-300 px-4 py-3 dark:border-neutral-700"
           >
-            <MessageCircle size={18} color="#0f766e" />
+            <MessageCircle size={18} color={identity.primary} />
             <AppText className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
               {t("whatsappReminder")}
             </AppText>
-            <Send size={16} color="#0f766e" />
+            <Send size={16} color={identity.primary} />
           </Pressable>
         </View>
       ) : null}

@@ -2,6 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react-native";
 import { useState } from "react";
+import { identity } from "@/lib/identity";
 import {
   ActivityIndicator,
   Pressable,
@@ -240,7 +241,7 @@ export default function SettingsScreen() {
         <Card>
           {session.isPending ? (
             <View className="items-center gap-2 py-4">
-              <ActivityIndicator size="large" color="#0f766e" />
+              <ActivityIndicator size="large" color={identity.primary} />
               <AppText className="text-base text-neutral-500 dark:text-neutral-400">
                 {t("loading")}
               </AppText>
@@ -377,9 +378,9 @@ export default function SettingsScreen() {
                           className="h-11 w-11 items-center justify-center rounded-full border border-neutral-300 dark:border-neutral-700"
                         >
                           {showPassword ? (
-                            <EyeOff size={20} color="#0f766e" />
+                            <EyeOff size={20} color={identity.primary} />
                           ) : (
-                            <Eye size={20} color="#0f766e" />
+                            <Eye size={20} color={identity.primary} />
                           )}
                         </Pressable>
                       </View>

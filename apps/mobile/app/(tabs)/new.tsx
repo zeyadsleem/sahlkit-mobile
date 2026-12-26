@@ -1,6 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { router } from "expo-router";
 import { CalendarX, TriangleAlert } from "lucide-react-native";
+import { identity } from "@/lib/identity";
 import {
   ActivityIndicator,
   Pressable,
@@ -45,8 +46,8 @@ export default function NewBookingScreen() {
         <RefreshControl
           refreshing={sync.isPending}
           onRefresh={() => sync.mutate()}
-          tintColor="#0f766e"
-          colors={["#0f766e"]}
+          tintColor={identity.primary}
+          colors={[identity.primary]}
         />
       }
     >
@@ -82,7 +83,7 @@ export default function NewBookingScreen() {
             </AppText>
             {slots.isPending ? (
               <View className="items-center gap-2 py-8">
-                <ActivityIndicator size="large" color="#0f766e" />
+                <ActivityIndicator size="large" color={identity.primary} />
                 <AppText className="text-base text-neutral-500 dark:text-neutral-400">
                   {t("loading")}
                 </AppText>
@@ -97,7 +98,7 @@ export default function NewBookingScreen() {
               </View>
             ) : (slots.data ?? []).length === 0 ? (
               <View className="items-center gap-2 py-8">
-                <CalendarX size={36} color="#0f766e" />
+                <CalendarX size={36} color={identity.primary} />
                 <AppText className="text-center text-base font-medium text-neutral-700 dark:text-neutral-200">
                   {t("noSlots")}
                 </AppText>

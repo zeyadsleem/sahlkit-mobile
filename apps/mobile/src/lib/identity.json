@@ -1,0 +1,8 @@
+{
+	"preset": "sahl",
+	"primary": "#0f766e",
+	"primaryDark": "#2dd4bf",
+	"radius": 16,
+	"spacing": 4,
+	"font": "NotoKufiArabic"
+}

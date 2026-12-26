@@ -5,6 +5,7 @@ import type {
 import { BellOff } from "lucide-react-native";
 import { Pressable, ScrollView, Switch, View } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
+import { identity } from "@/lib/identity";
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -58,7 +59,7 @@ export default function NotificationsScreen() {
 
       {(notifications.data ?? []).length === 0 ? (
         <View testID="notifications-empty" className="items-center gap-3 py-10">
-          <BellOff size={36} color="#0f766e" />
+          <BellOff size={36} color={identity.primary} />
           <AppText className="text-base text-neutral-500 dark:text-neutral-400">
             {t("noNotifications")}
           </AppText>

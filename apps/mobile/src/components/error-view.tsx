@@ -4,6 +4,7 @@ import { View } from "react-native";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 import { AppText, Button } from "@/components/ui";
 import { t } from "@/lib/i18n";
+import { identity } from "@/lib/identity";
 
 /** Animation-first error screen: gentle staggered entrance, no details leaked. */
 export function ErrorView({
@@ -21,7 +22,7 @@ export function ErrorView({
         entering={ZoomIn.duration(450)}
         className="mb-2 h-20 w-20 items-center justify-center rounded-3xl bg-teal-100 dark:bg-teal-900"
       >
-        <Compass size={40} color="#0f766e" />
+        <Compass size={40} color={identity.primary} />
       </Animated.View>
       <Animated.View entering={FadeInDown.delay(80).duration(450)}>
         <AppText className="text-center text-2xl font-bold text-neutral-900 dark:text-neutral-50">

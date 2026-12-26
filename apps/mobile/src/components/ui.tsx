@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { identity } from "@/lib/identity";
 import {
   ActivityIndicator,
   Pressable,
@@ -101,7 +102,7 @@ export function Button({
         {loading ? (
           <ActivityIndicator
             size="small"
-            color={variant === "ghost" ? "#0f766e" : "#ffffff"}
+            color={variant === "ghost" ? identity.primary : "#ffffff"}
           />
         ) : null}
         <AppText

@@ -9,6 +9,7 @@ import { resetPassword } from "@/lib/auth";
 import { FONT_FAMILY } from "@/lib/fonts";
 import { t } from "@/lib/i18n";
 import { validatePassword } from "@/lib/password-policy";
+import { identity } from "@/lib/identity";
 
 /**
  * Deep-link target for password-reset emails:
@@ -56,7 +57,7 @@ export default function ResetPasswordScreen() {
     <View className="flex-1 justify-center bg-neutral-50 px-4 dark:bg-neutral-950">
       <Card>
         <View className="mb-4 items-center gap-2">
-          <KeyRound size={36} color="#0f766e" />
+          <KeyRound size={36} color={identity.primary} />
           <AppText className="text-xl font-bold text-neutral-900 dark:text-neutral-50">
             {t("resetPassword")}
           </AppText>
@@ -97,9 +98,9 @@ export default function ResetPasswordScreen() {
                       className="h-11 w-11 items-center justify-center rounded-full border border-neutral-300 dark:border-neutral-700"
                     >
                       {showPassword ? (
-                        <EyeOff size={20} color="#0f766e" />
+                        <EyeOff size={20} color={identity.primary} />
                       ) : (
-                        <Eye size={20} color="#0f766e" />
+                        <Eye size={20} color={identity.primary} />
                       )}
                     </Pressable>
                   </View>

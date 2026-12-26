@@ -1,6 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { router } from "expo-router";
 import { CalendarX, RefreshCw, TriangleAlert } from "lucide-react-native";
+import { identity } from "@/lib/identity";
 import {
   ActivityIndicator,
   Pressable,
@@ -53,9 +54,9 @@ export default function BookingsScreen() {
           className="h-11 w-11 items-center justify-center rounded-full border border-neutral-300 dark:border-neutral-700"
         >
           {sync.isPending ? (
-            <ActivityIndicator size="small" color="#0f766e" />
+            <ActivityIndicator size="small" color={identity.primary} />
           ) : (
-            <RefreshCw size={20} color="#0f766e" />
+            <RefreshCw size={20} color={identity.primary} />
           )}
         </Pressable>
       </View>
@@ -91,7 +92,7 @@ export default function BookingsScreen() {
 
       {bookings.isPending ? (
         <View className="flex-1 items-center justify-center gap-3">
-          <ActivityIndicator size="large" color="#0f766e" />
+          <ActivityIndicator size="large" color={identity.primary} />
           <AppText className="text-base text-neutral-500 dark:text-neutral-400">
             {t("loading")}
           </AppText>
@@ -112,8 +113,8 @@ export default function BookingsScreen() {
             <RefreshControl
               refreshing={sync.isPending}
               onRefresh={() => sync.mutate()}
-              tintColor="#0f766e"
-              colors={["#0f766e"]}
+              tintColor={identity.primary}
+              colors={[identity.primary]}
             />
           }
           renderItem={({ item }) => (
@@ -125,7 +126,7 @@ export default function BookingsScreen() {
           )}
           ListEmptyComponent={
             <View className="mt-16 items-center gap-3 px-6">
-              <CalendarX size={40} color="#0f766e" />
+              <CalendarX size={40} color={identity.primary} />
               <AppText className="text-center text-base text-neutral-500 dark:text-neutral-400">
                 {t("empty")}
               </AppText>
