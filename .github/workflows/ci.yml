@@ -1,6 +1,6 @@
 name: CI
 
-"on":
+'on':
   push:
     branches: [main]
   pull_request:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      CI: "true"
+      CI: 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - name: Set up Vite+
         uses: voidzero-dev/setup-vp@v1.23.1
         with:
-          node-version: "24"
+          node-version: '24'
           cache: true
 
       - name: Check architecture
