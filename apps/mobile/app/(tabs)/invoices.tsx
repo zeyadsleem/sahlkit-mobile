@@ -42,12 +42,14 @@ function Field({
   onChangeText,
   keyboardType,
   flex,
+  testID,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
   keyboardType?: "default" | "decimal-pad" | "phone-pad";
   flex?: boolean;
+  testID?: string;
 }) {
   return (
     <View {...(flex ? { className: "flex-1" } : {})}>
@@ -55,6 +57,7 @@ function Field({
         {label}
       </AppText>
       <TextInput
+        {...(testID ? { testID } : {})}
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType ?? "default"}
@@ -167,6 +170,7 @@ export default function InvoicesScreen() {
           {t("offlineNote")}
         </AppText>
         <Pressable
+          testID="notifications-button"
           accessibilityRole="button"
           accessibilityLabel={`${t("notificationsInbox")} (${unread.data ?? 0} ${t("unread")})`}
           onPress={() => router.navigate("/notifications")}
@@ -199,6 +203,7 @@ export default function InvoicesScreen() {
       </View>
 
       <TextInput
+        testID="invoice-search"
         value={search}
         onChangeText={setSearch}
         placeholder={t("searchInvoices")}
@@ -219,6 +224,7 @@ export default function InvoicesScreen() {
           <View className="flex-row flex-wrap gap-2">
             {(clients.data ?? []).map((client) => (
               <Pressable
+                testID={`client-option-${client.id}`}
                 key={client.id}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: selectedClientId === client.id }}
@@ -235,7 +241,7 @@ export default function InvoicesScreen() {
                   className={cn(
                     "text-sm font-medium",
                     selectedClientId === client.id
-                      ? "text-white"
+                      ? "text-white dark:text-neutral-950"
                       : "text-neutral-900 dark:text-neutral-100",
                   )}
                 >
@@ -245,14 +251,16 @@ export default function InvoicesScreen() {
             ))}
           </View>
         )}
-        <Field label={t("clientName")} value={clientName} onChangeText={setClientName} />
+        <Field testID="client-name" label={t("clientName")} value={clientName} onChangeText={setClientName} />
         <Field
+          testID="client-phone"
           label={t("clientPhone")}
           value={clientPhone}
           onChangeText={setClientPhone}
           keyboardType="phone-pad"
         />
         <Button
+          testID="add-client"
           label={t("addClient")}
           variant="ghost"
           loading={addClient.isPending}
@@ -270,6 +278,7 @@ export default function InvoicesScreen() {
         {lines.map((line, index) => (
           <View key={index} className="gap-2">
             <Field
+              testID={`line-description-${index}`}
               label={t("lineDescription")}
               value={line.description}
               onChangeText={(value) =>
@@ -280,6 +289,7 @@ export default function InvoicesScreen() {
             />
             <View className="flex-row gap-2">
               <Field
+                testID={`line-qty-${index}`}
                 label={t("quantity")}
                 value={line.qty}
                 keyboardType="decimal-pad"
@@ -291,6 +301,7 @@ export default function InvoicesScreen() {
                 }
               />
               <Field
+                testID={`line-price-${index}`}
                 label={t("unitPrice")}
                 value={line.price}
                 keyboardType="decimal-pad"
@@ -305,6 +316,7 @@ export default function InvoicesScreen() {
           </View>
         ))}
         <Button
+          testID="add-line"
           label={t("addLine")}
           variant="ghost"
           onPress={() =>
@@ -313,6 +325,7 @@ export default function InvoicesScreen() {
         />
         <View className="flex-row gap-2">
           <Field
+            testID="discount-percent"
             label={t("discountPercent")}
             value={discount}
             keyboardType="decimal-pad"
@@ -320,6 +333,7 @@ export default function InvoicesScreen() {
             onChangeText={setDiscount}
           />
           <Field
+            testID="tax-percent"
             label={t("taxPercent")}
             value={tax}
             keyboardType="decimal-pad"
@@ -327,13 +341,14 @@ export default function InvoicesScreen() {
             onChangeText={setTax}
           />
         </View>
-        <Field label={t("dueDate")} value={dueDay} onChangeText={setDueDay} />
+        <Field testID="due-date" label={t("dueDate")} value={dueDay} onChangeText={setDueDay} />
         {formError ? (
-          <AppText className="text-sm text-red-600">{formError}</AppText>
+          <AppText className="text-sm text-red-600 dark:text-red-400">{formError}</AppText>
         ) : null}
         <View className="flex-row gap-2">
           <View className="flex-1">
             <Button
+              testID="create-draft"
               label={t("createDraft")}
               variant="ghost"
               loading={createInvoice.isPending}
@@ -342,6 +357,7 @@ export default function InvoicesScreen() {
           </View>
           <View className="flex-1">
             <Button
+              testID="create-and-send"
               label={t("createAndSend")}
               loading={createInvoice.isPending}
               onPress={() => submitInvoice(true)}
@@ -353,7 +369,7 @@ export default function InvoicesScreen() {
   );
 
   return (
-    <View className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
+    <View testID="screen-invoices" className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
       <FlashList
         data={invoices.data ?? []}
         keyExtractor={(item) => item.id}
@@ -368,7 +384,7 @@ export default function InvoicesScreen() {
         }
         renderItem={({ item }) => <InvoiceCard invoice={item} />}
         ListEmptyComponent={
-          <View className="mt-10 items-center gap-3 px-6">
+          <View testID="invoices-empty" className="mt-10 items-center gap-3 px-6">
             <ReceiptText size={40} color="#0f766e" />
             <AppText className="text-center text-base text-neutral-500 dark:text-neutral-400">
               {t("noInvoices")}

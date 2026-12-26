@@ -37,13 +37,14 @@ export default function BookingsScreen() {
   const stuck = failed > 0 || (pending > 0 && outboxError.data);
 
   return (
-    <View className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
+    <View testID="screen-bookings" className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
       <View className="mb-3 flex-row items-center justify-between gap-3">
         <AppText className="flex-1 text-sm leading-5 text-neutral-500 dark:text-neutral-400">
           {t("offlineNote")}
           {pending > 0 ? ` · ${pending} ${t("pending")}` : ""}
         </AppText>
         <Pressable
+          testID="sync-now"
           accessibilityRole="button"
           accessibilityLabel={t("syncNow")}
           accessibilityState={{ busy: sync.isPending }}
@@ -70,12 +71,14 @@ export default function BookingsScreen() {
           </View>
           <View className="mt-3 gap-2">
             <Button
+              testID="retry-sync"
               label={t("retrySync")}
               loading={retryOutbox.isPending}
               onPress={() => retryOutbox.mutate()}
             />
             {failed > 0 ? (
               <Button
+                testID="discard-failed"
                 label={t("discardFailed")}
                 variant="ghost"
                 loading={discardFailed.isPending}
@@ -126,7 +129,7 @@ export default function BookingsScreen() {
               <AppText className="text-center text-base text-neutral-500 dark:text-neutral-400">
                 {t("empty")}
               </AppText>
-              <Button label={t("bookNow")} onPress={() => router.navigate("/new")} />
+              <Button testID="book-now" label={t("bookNow")} onPress={() => router.navigate("/new")} />
             </View>
           }
         />

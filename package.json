@@ -1,5 +1,5 @@
 {
-  "description": "SahlKit Mobile \u2014 Expo full-stack template: local-first outbox sync, Hono+oRPC+Drizzle+D1 backend, Better Auth, Arabic/English RTL.",
+  "description": "SahlKit Mobile — Expo full-stack template: local-first outbox sync, Hono+oRPC+Drizzle+D1 backend, Better Auth, Arabic/English RTL.",
   "devDependencies": {
     "dependency-cruiser": "^18.9.1",
     "lefthook": "^2.3.3",
@@ -19,12 +19,18 @@
   },
   "private": true,
   "scripts": {
-    "check": "pnpm check:arch && pnpm typecheck && pnpm test && pnpm check:assets",
+    "check": "pnpm check:arch && pnpm typecheck && pnpm test && pnpm check:assets && pnpm smoke",
     "dev:api": "pnpm --filter @sahlkit/api dev",
     "dev:mobile": "pnpm --filter @sahlkit/mobile start",
     "optimize:assets": "node scripts/optimize-assets.mjs",
     "check:assets": "node scripts/check-assets.mjs",
-    "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs",
+    "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs scripts/screen-compat.test.mjs scripts/maestro.test.mjs",
+    "test:acceptance": "pnpm --filter @sahlkit/sync-core exec vitest run test/acceptance.test.ts",
+    "test:screens": "node --test scripts/screen-compat.test.mjs",
+    "test:maestro-flows": "node --test scripts/maestro.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:strict": "node scripts/smoke.mjs --strict",
+    "maestro": "maestro test .maestro/",
     "typecheck": "pnpm -r --if-present typecheck",
     "check:arch": "depcruise --config .dependency-cruiser.cjs apps/api/src apps/mobile/app apps/mobile/src packages/contract/src packages/core/src packages/sync-core/src",
     "prepare": "node scripts/generate-fonts.mjs && (lefthook install || true)",

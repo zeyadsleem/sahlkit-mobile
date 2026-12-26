@@ -1,10 +1,45 @@
-# Maestro smoke flow (local only — iOS E2E on EAS is paid, see README).
-# Run: maestro test .maestro/smoke.yaml   (device/emulator with dev build)
+# Smoke: cold open + every tab renders. No account, no network needed —
+# the app is local-first, so signed-out navigation must work offline.
+# Run: maestro test .maestro/smoke.yaml
 appId: dev.sahlkit.mobile
+name: Smoke — open and tabs
+tags:
+  - smoke
 ---
-- launchApp
-- assertVisible: "حجوزاتي|My bookings"
-- tapOn: "حجز جديد|New booking"
-- assertVisible: "العنوان|Title"
-- tapOn: "الإعدادات|Settings"
-- assertVisible: "المظهر|Theme"
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "screen-bookings"
+    timeout: 15000
+- assertVisible:
+    id: "sync-now"
+- tapOn:
+    id: "tab-new-booking"
+- assertVisible:
+    id: "screen-new-booking"
+- assertVisible:
+    id: "booking-title-input"
+- tapOn:
+    id: "tab-invoices"
+- assertVisible:
+    id: "screen-invoices"
+- assertVisible:
+    id: "invoice-search"
+- tapOn:
+    id: "tab-settings"
+- assertVisible:
+    id: "screen-settings"
+# Signed out after clearState: the auth form (separate sign-in/sign-up
+# modes) is the expected state, never a blank card.
+- assertVisible:
+    id: "auth-email"
+- assertVisible:
+    id: "auth-password"
+- assertVisible:
+    id: "auth-submit"
+- tapOn:
+    id: "tab-bookings"
+- assertVisible:
+    id: "screen-bookings"
+- takeScreenshot: smoke-bookings

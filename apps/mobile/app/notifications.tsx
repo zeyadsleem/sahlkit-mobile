@@ -39,6 +39,7 @@ export default function NotificationsScreen() {
 
   return (
     <ScrollView
+      testID="screen-notifications"
       className="flex-1 bg-neutral-50 dark:bg-neutral-950"
       contentContainerClassName="gap-4 px-4 pt-4 pb-10"
     >
@@ -47,6 +48,7 @@ export default function NotificationsScreen() {
           {t("notificationsInbox")}
         </AppText>
         <Button
+          testID="mark-all-read"
           label={t("markAllRead")}
           variant="ghost"
           loading={markAll.isPending}
@@ -55,7 +57,7 @@ export default function NotificationsScreen() {
       </View>
 
       {(notifications.data ?? []).length === 0 ? (
-        <View className="items-center gap-3 py-10">
+        <View testID="notifications-empty" className="items-center gap-3 py-10">
           <BellOff size={36} color="#0f766e" />
           <AppText className="text-base text-neutral-500 dark:text-neutral-400">
             {t("noNotifications")}
@@ -64,6 +66,7 @@ export default function NotificationsScreen() {
       ) : (
         (notifications.data ?? []).map((notification) => (
           <Pressable
+            testID={`notification-${notification.id}`}
             key={notification.id}
             accessibilityRole="button"
             accessibilityLabel={notification.title}
@@ -103,6 +106,7 @@ export default function NotificationsScreen() {
               {t(CATEGORY_LABEL[pref.category])} — {t(CHANNEL_LABEL[pref.channel])}
             </AppText>
             <Switch
+              testID={`pref-${pref.category}-${pref.channel}`}
               value={pref.enabled}
               accessibilityLabel={`${t(CATEGORY_LABEL[pref.category])} ${t(CHANNEL_LABEL[pref.channel])}`}
               onValueChange={(enabled) =>

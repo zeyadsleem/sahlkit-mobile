@@ -1,0 +1,76 @@
+# Local-first invoice: create + send with the radio OFF, prove it exists
+# locally with a provisional (local) number, then reconnect and sync.
+# Android emulator/device only (setAirplaneMode). For the final
+# server-number assertion to bite, run signed in (auth-signin.yaml first)
+# against a reachable API; signed out, sync is skipped by design and that
+# one assertion is optional — the local-first half still must pass.
+# Run: maestro test .maestro/invoice-offline-sync.yaml
+appId: dev.sahlkit.mobile
+name: Invoice — offline create then sync
+tags:
+  - smoke
+  - android
+  - offline
+---
+- launchApp
+- setAirplaneMode: enabled
+- tapOn:
+    id: "tab-invoices"
+- assertVisible:
+    id: "screen-invoices"
+# New client (auto-selected on success), still offline.
+- scrollUntilVisible:
+    element:
+      id: "client-name"
+    direction: DOWN
+- tapOn:
+    id: "client-name"
+- inputText: "عميل Maestro"
+- hideKeyboard
+- tapOn:
+    id: "add-client"
+- scrollUntilVisible:
+    element:
+      id: "line-description-0"
+    direction: DOWN
+- tapOn:
+    id: "line-description-0"
+- inputText: "خدمة Maestro"
+- tapOn:
+    id: "line-price-0"
+- eraseText
+- inputText: "250"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "create-and-send"
+    direction: DOWN
+- tapOn:
+    id: "create-and-send"
+# The invoice exists locally, offline, with the provisional-number note.
+- scrollUntilVisible:
+    element:
+      id: "invoice-card-.*"
+    direction: DOWN
+- assertVisible:
+    id: "invoice-local-note-.*"
+- takeScreenshot: invoice-offline-local
+# Reconnect and sync from the bookings tab (sync-now forces a round;
+# reconnect alone also triggers one via the network listener).
+- setAirplaneMode: disabled
+- tapOn:
+    id: "tab-bookings"
+- tapOn:
+    id: "sync-now"
+- tapOn:
+    id: "tab-invoices"
+- scrollUntilVisible:
+    element:
+      id: "invoice-card-.*"
+    direction: DOWN
+# Signed in + API reachable: the server number replaced the local one,
+# so the provisional note is gone. Optional signed-out (see header).
+- assertNotVisible:
+    id: "invoice-local-note-.*"
+    optional: true
+- takeScreenshot: invoice-after-sync

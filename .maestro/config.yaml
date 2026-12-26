@@ -1,0 +1,10 @@
+# Maestro workspace config. Run everything:  maestro test .maestro/
+# Prerequisites (docs/testing.md): a dev build of dev.sahlkit.mobile on a
+# device/emulator. invoice-offline-sync needs an Android emulator/device
+# (setAirplaneMode is Android-only); auth-signin needs --env credentials.
+flows:
+  - "smoke.yaml"
+  - "auth-signin.yaml"
+  - "invoice-offline-sync.yaml"
+  - "rtl-arabic.yaml"
+  - "notifications.yaml"

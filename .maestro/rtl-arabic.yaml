@@ -1,0 +1,49 @@
+# Language + RTL: switch to Arabic, restart (direction flips need
+# I18nManager + relaunch — the settings screen says so), prove Arabic UI,
+# then restore English the same way so the suite stays order-independent.
+# Run: maestro test .maestro/rtl-arabic.yaml
+appId: dev.sahlkit.mobile
+name: RTL — Arabic switch with restart
+tags:
+  - smoke
+  - rtl
+---
+- launchApp
+- tapOn:
+    id: "tab-settings"
+- assertVisible:
+    id: "screen-settings"
+- scrollUntilVisible:
+    element:
+      id: "locale-ar"
+    direction: DOWN
+- tapOn:
+    id: "locale-ar"
+# The restart requirement is stated in the UI, not hidden.
+- assertVisible: 'تبديل الاتجاه.*|Direction \(RTL\).*'
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "screen-bookings"
+    timeout: 15000
+# Arabic tab labels after the RTL restart.
+- assertVisible: "الفواتير"
+- assertVisible: "الإعدادات"
+- takeScreenshot: rtl-arabic
+# Restore English for the next flow/run.
+- tapOn:
+    id: "tab-settings"
+- scrollUntilVisible:
+    element:
+      id: "locale-en"
+    direction: DOWN
+- tapOn:
+    id: "locale-en"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "screen-bookings"
+    timeout: 15000
+- assertVisible: "Invoices"

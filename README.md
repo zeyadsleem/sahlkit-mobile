@@ -97,11 +97,17 @@ Settings → Enable notifications registers the device token with the API; Setti
 ## Verify
 
 ```bash
-pnpm check        # arch layers + typecheck (4 packages) + tests
+pnpm check        # arch + typecheck + tests + asset gate + smoke
 pnpm check:arch   # dependency-cruiser: onion, feature, bundle guards
-pnpm test         # unit + concurrency + hardening tests
+pnpm test         # unit + concurrency + acceptance + screen-compat + Maestro-flow gates
+pnpm test:acceptance  # product rules: local-first, outbox, isolation, numbering, RTL/Arabic
+pnpm smoke        # export output + API /health (SKIP with fix command when absent)
+pnpm maestro      # E2E flows in .maestro/ — needs a dev build on device/emulator
 cd apps/mobile && npx expo export --platform android   # bundle proof
 ```
+
+Full testing guide (layers, Maestro prerequisites, testID conventions,
+honest limits): [docs/testing.md](docs/testing.md).
 
 ## Honest limits
 
@@ -109,7 +115,7 @@ cd apps/mobile && npx expo export --platform android   # bundle proof
 - **Push** needs an EAS project id and a physical device (above). No Expo account is required to run everything else.
 - **RTL direction flips require an app restart** (React Native `I18nManager`); the choice is persisted, applied at startup, and the UI says so. Theme and language are restored before first render.
 - **Password-reset email** needs your mailer webhook in production (above); no provider is bundled.
-- **EAS / iOS E2E are paid** beyond free limits; Maestro flow in `.maestro/` is local-only.
+- **EAS / iOS E2E are paid** beyond free limits; Maestro flows in `.maestro/` are local/manual (device/emulator + dev build), validated structurally in CI — see [docs/testing.md](docs/testing.md).
 - **Alchemy is optional, not required.** The default deploy path is plain `wrangler` (`pnpm --filter @sahlkit/api deploy` after `wrangler d1 create` and setting `BETTER_AUTH_URL` + the `BETTER_AUTH_SECRET` secret). If you prefer Alchemy for infrastructure-as-code when resources multiply, add it yourself — steps and boundaries in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); nothing in the template depends on it.
 - **Effect packages**: only the `effect` core package is installed; every official `@effect/*` package was audited and rejected with a reason in [docs/EFFECT.md](docs/EFFECT.md) — no sleeping dependencies.
 - D1 has no RLS; tenant/user isolation is application-level with cross-user tests in CI.

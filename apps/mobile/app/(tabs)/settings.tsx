@@ -45,7 +45,7 @@ const inputClass =
 
 function FieldError({ message }: { message: string | undefined }) {
   if (!message) return null;
-  return <AppText className="mt-1 text-sm text-red-600">{message}</AppText>;
+  return <AppText className="mt-1 text-sm text-red-600 dark:text-red-400">{message}</AppText>;
 }
 
 export default function SettingsScreen() {
@@ -142,7 +142,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
+    <ScrollView testID="screen-settings" className="flex-1 bg-neutral-50 px-4 pt-4 dark:bg-neutral-950">
       <View className="gap-4 pb-10">
         <Card>
           <AppText className="mb-3 text-base font-semibold text-neutral-900 dark:text-neutral-50">
@@ -152,6 +152,7 @@ export default function SettingsScreen() {
             {(["light", "dark", "system"] as const).map((m) => (
               <View key={m} className="flex-1">
                 <Button
+                  testID={`theme-${m}`}
                   label={t(m)}
                   variant={theme === m ? "primary" : "ghost"}
                   onPress={() => {
@@ -172,6 +173,7 @@ export default function SettingsScreen() {
             {(["ar", "en"] as const).map((l) => (
               <View key={l} className="flex-1">
                 <Button
+                  testID={`locale-${l}`}
                   label={l === "ar" ? "العربية" : "English"}
                   variant={locale === l ? "primary" : "ghost"}
                   onPress={() => {
@@ -193,6 +195,7 @@ export default function SettingsScreen() {
           </AppText>
           <View className="gap-2">
             <Button
+              testID="enable-notifications"
               label={t("enableNotifications")}
               variant="ghost"
               loading={pushBusy}
@@ -206,6 +209,7 @@ export default function SettingsScreen() {
             />
             {session.data?.user ? (
               <Button
+                testID="send-test-push"
                 label={t("sendTestPush")}
                 variant="ghost"
                 loading={pushBusy}
@@ -246,10 +250,11 @@ export default function SettingsScreen() {
               <AppText className="text-sm text-neutral-500 dark:text-neutral-400">
                 {t("signedInAs")}
               </AppText>
-              <AppText className="text-base font-medium text-neutral-900 dark:text-neutral-50">
+              <AppText testID="signed-in-as" className="text-base font-medium text-neutral-900 dark:text-neutral-50">
                 {session.data.user.name} · {session.data.user.email}
               </AppText>
               <Button
+                testID="sign-out"
                 label={t("signOut")}
                 variant="ghost"
                 loading={signingOut}
@@ -268,6 +273,7 @@ export default function SettingsScreen() {
               <View className="flex-row gap-2">
                 <View className="flex-1">
                   <Button
+                    testID="auth-mode-sign-in"
                     label={t("signIn")}
                     variant={mode === "signIn" ? "primary" : "ghost"}
                     onPress={() => switchMode("signIn")}
@@ -275,6 +281,7 @@ export default function SettingsScreen() {
                 </View>
                 <View className="flex-1">
                   <Button
+                    testID="auth-mode-sign-up"
                     label={t("createAccount")}
                     variant={mode === "signUp" ? "primary" : "ghost"}
                     onPress={() => switchMode("signUp")}
@@ -290,6 +297,8 @@ export default function SettingsScreen() {
                   {(field) => (
                     <View>
                       <TextInput
+                        testID="auth-name"
+                        accessibilityLabel={t("name")}
                         placeholder={t("name")}
                         autoCapitalize="words"
                         autoComplete="name"
@@ -315,6 +324,8 @@ export default function SettingsScreen() {
                 {(field) => (
                   <View>
                     <TextInput
+                      testID="auth-email"
+                      accessibilityLabel={t("email")}
                       placeholder={t("email")}
                       autoCapitalize="none"
                       autoComplete="email"
@@ -342,6 +353,8 @@ export default function SettingsScreen() {
                     <View>
                       <View className="flex-row items-center gap-2">
                         <TextInput
+                          testID="auth-password"
+                          accessibilityLabel={t("password")}
                           placeholder={t("password")}
                           secureTextEntry={!showPassword}
                           autoCapitalize="none"
@@ -355,6 +368,7 @@ export default function SettingsScreen() {
                           className={inputClass}
                         />
                         <Pressable
+                          testID="auth-toggle-password"
                           accessibilityRole="button"
                           accessibilityLabel={
                             showPassword ? t("hidePassword") : t("showPassword")
@@ -420,7 +434,7 @@ export default function SettingsScreen() {
               ) : null}
 
               {authError ? (
-                <AppText className="text-sm text-red-600">{authError}</AppText>
+                <AppText className="text-sm text-red-600 dark:text-red-400">{authError}</AppText>
               ) : null}
               {authNotice ? (
                 <AppText className="text-sm leading-5 text-emerald-700 dark:text-emerald-300">
@@ -433,6 +447,7 @@ export default function SettingsScreen() {
               >
                 {([canSubmit, isSubmitting]) => (
                   <Button
+                    testID="auth-submit"
                     label={
                       mode === "forgot"
                         ? t("sendResetLink")
@@ -449,6 +464,7 @@ export default function SettingsScreen() {
 
               {mode === "signIn" ? (
                 <Pressable
+                  testID="auth-forgot"
                   accessibilityRole="button"
                   onPress={() => switchMode("forgot")}
                   className="min-h-[44px] items-center justify-center"
@@ -472,7 +488,7 @@ export default function SettingsScreen() {
           )}
         </Card>
 
-        <AppText className="text-center text-[13px] text-neutral-400 dark:text-neutral-500">
+        <AppText className="text-center text-[13px] text-neutral-500 dark:text-neutral-400">
           storage: {storageBackend}
         </AppText>
       </View>

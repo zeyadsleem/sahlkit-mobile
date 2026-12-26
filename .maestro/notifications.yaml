@@ -1,0 +1,40 @@
+# Notifications inbox + preferences: open from the invoices bell,
+# mark all read, and toggle one preference off/on (restored at the end).
+# Works signed out: the inbox is local-first like everything else.
+# Run: maestro test .maestro/notifications.yaml
+appId: dev.sahlkit.mobile
+name: Notifications — inbox and preferences
+tags:
+  - smoke
+---
+- launchApp
+- tapOn:
+    id: "tab-invoices"
+- assertVisible:
+    id: "screen-invoices"
+- tapOn:
+    id: "notifications-button"
+- extendedWaitUntil:
+    visible:
+      id: "screen-notifications"
+    timeout: 10000
+- assertVisible:
+    id: "mark-all-read"
+- tapOn:
+    id: "mark-all-read"
+# Per-category/channel preferences (5 categories x 3 channels) render
+# with 44px rows; toggling one twice restores the original state.
+- scrollUntilVisible:
+    element:
+      id: "pref-invoice-inbox"
+    direction: DOWN
+- tapOn:
+    id: "pref-invoice-inbox"
+- tapOn:
+    id: "pref-invoice-inbox"
+- assertVisible:
+    id: "pref-payment-push"
+- takeScreenshot: notifications-inbox
+- back
+- assertVisible:
+    id: "screen-invoices"

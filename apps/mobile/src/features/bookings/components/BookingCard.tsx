@@ -24,7 +24,7 @@ export function BookingCard({
 }) {
   const locale = getLocale() === "ar" ? arEG : enUS;
   return (
-    <Card className="mb-3">
+    <Card testID={`booking-card-${booking.id}`} className="mb-3">
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1">
           <AppText className="text-base font-semibold text-neutral-900 dark:text-neutral-50">
@@ -40,6 +40,7 @@ export function BookingCard({
       {booking.status === "pending" || booking.status === "confirmed" ? (
         <View className="mt-3">
           <Button
+            testID={`booking-cancel-${booking.id}`}
             label={t("cancel")}
             variant="ghost"
             onPress={() => onCancel(booking.id)}

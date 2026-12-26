@@ -33,12 +33,15 @@ export function AppText({ className, style, ...props }: TextProps) {
 export function Card({
   children,
   className,
+  testID,
 }: {
   children: ReactNode;
   className?: string;
+  testID?: string;
 }) {
   return (
     <View
+      {...(testID ? { testID } : {})}
       className={cn(
         "rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900",
         className,
@@ -55,12 +58,15 @@ export function Button({
   variant = "primary",
   disabled = false,
   loading = false,
+  testID,
 }: {
   label: string;
   onPress: () => void;
   variant?: "primary" | "ghost" | "danger";
   disabled?: boolean;
   loading?: boolean;
+  /** Stable Maestro/E2E selector (see .maestro/ + docs/testing.md). */
+  testID?: string;
 }) {
   const scale = useSharedValue(1);
   const animated = useAnimatedStyle(() => ({
@@ -70,6 +76,7 @@ export function Button({
   return (
     <Animated.View style={animated}>
       <Pressable
+        {...(testID ? { testID } : {})}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ disabled: inactive, busy: loading }}
@@ -102,7 +109,9 @@ export function Button({
             "text-base font-semibold",
             variant === "ghost"
               ? "text-neutral-900 dark:text-neutral-100"
-              : "text-white",
+              : variant === "primary"
+                ? "text-white dark:text-neutral-950"
+                : "text-white",
           )}
         >
           {label}

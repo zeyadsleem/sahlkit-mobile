@@ -70,7 +70,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
   };
 
   return (
-    <Card className="mb-3 gap-2">
+    <Card testID={`invoice-card-${invoice.id}`} className="mb-3 gap-2">
       <View className="flex-row items-center justify-between gap-2">
         <AppText className="flex-1 text-base font-semibold text-neutral-900 dark:text-neutral-50">
           {t("invoiceNumber")} {invoice.number} — {invoice.clientName}
@@ -81,7 +81,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
         />
       </View>
       {invoice.serverNumber === null ? (
-        <AppText className="text-sm text-neutral-500 dark:text-neutral-400">
+        <AppText testID={`invoice-local-note-${invoice.id}`} className="text-sm text-neutral-500 dark:text-neutral-400">
           {t("localNumberNote")}
         </AppText>
       ) : null}
@@ -102,6 +102,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
 
       {invoice.status === "draft" ? (
         <Button
+          testID={`invoice-send-${invoice.id}`}
           label={t("sendInvoice")}
           loading={send.isPending}
           onPress={() => send.mutate(invoice.id)}
@@ -112,6 +113,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
         <View className="gap-2">
           <View className="flex-row items-center gap-2">
             <TextInput
+              testID={`invoice-payment-amount-${invoice.id}`}
               value={amount}
               onChangeText={setAmount}
               keyboardType="decimal-pad"
@@ -122,6 +124,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
             />
             <View className="flex-1">
               <Button
+                testID={`invoice-record-payment-${invoice.id}`}
                 label={t("recordPayment")}
                 loading={pay.isPending}
                 onPress={submitPayment}
@@ -129,6 +132,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
             </View>
           </View>
           <Pressable
+            testID={`invoice-whatsapp-${invoice.id}`}
             accessibilityRole="button"
             accessibilityLabel={t("whatsappReminder")}
             disabled={remind.isPending}
@@ -144,7 +148,7 @@ export function InvoiceCard({ invoice }: { invoice: LocalInvoice }) {
         </View>
       ) : null}
       {note ? (
-        <AppText className="text-sm text-red-600">{note}</AppText>
+        <AppText className="text-sm text-red-600 dark:text-red-400">{note}</AppText>
       ) : null}
     </Card>
   );

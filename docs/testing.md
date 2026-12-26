@@ -1,0 +1,150 @@
+# Testing — SahlKit Mobile
+
+Four layers. The first three run anywhere with Node (no emulator, no
+account, no network) and gate every push in CI. The fourth needs a real
+device/emulator and is a manual/local gate — stated plainly, not faked.
+
+| Layer | What it proves | Command |
+|---|---|---|
+| Unit + concurrency (vitest) | Guards inside SQL, idempotency, races (two simultaneous requests), money/time/Arabic rules, server numbering | `pnpm test` |
+| Acceptance (vitest) | Product promises end to end over the real local store | `pnpm test:acceptance` |
+| Screen compatibility + flow validation (node:test) | 320/360/430px, RTL/LTR, light/dark contrast, Maestro selectors resolve | `pnpm test:screens`, `pnpm test:maestro-flows` |
+| Smoke (node) | Export output exists, API `/health` answers and fails closed | `pnpm smoke` / `pnpm smoke:strict` |
+| Maestro E2E (device/emulator) | The real app, tapped through | `pnpm maestro` |
+
+`pnpm check` runs arch + typecheck + all of `pnpm test` + asset gate +
+smoke. CI (`.github/workflows/ci.yml`, Vite+ `setup-vp`, no Corepack)
+runs the same, then the Expo export, then `smoke:strict` against a
+locally booted API.
+
+## Acceptance tests — `packages/sync-core/test/acceptance.test.ts`
+
+Each test is one promise from `AGENTS.md`, exercised through the real
+local store (`node:sqlite` behind the same `SqlDb` surface expo-sqlite
+backs on device) with a fake transport:
+
+- **Local-first**: invoice created + sent offline is usable with a
+  provisional local number; a failed sync loses nothing; on reconnect
+  one round drains the outbox and the server number replaces the local
+  one. Same for an offline booking confirming later.
+- **Outbox never dies**: 25 consecutive transport failures — ops stay
+  pending, backoff is capped (≤ 5 min), the error is surfaced for the
+  UI, manual retry revives, and discard never touches live pending ops.
+- **Account isolation**: a second account sees no rows/inbox/outbox of
+  the first and its numbering starts at 1; sign-out wipe removes the
+  previous owner's rows, outbox and counters, leaving the other intact.
+- **Gapless numbering**: 30 parallel creates get exactly 1..30; replaying
+  an invoice id consumes no number. (Server side: 20 parallel creates
+  get gapless 1..20 in `apps/api/test/invoices-sync.test.ts`.)
+- **Arabic-first**: Arabic-Indic digits parse to minor units, EGP formats
+  in `ar-EG`/`en-EG`, instant search ignores ة/ه and hamza variants.
+- **Notifications**: dedupe by key, unread count, mark-all-read,
+  preference off stops new inbox entries, 5×3 preference matrix present.
+
+## Screen compatibility — `scripts/screen-compat.test.mjs`
+
+A static gate over the real sources (not screenshots — pixel proof is
+Maestro's job):
+
+- **Widths 320/360/430**: no fixed width can overflow the 288px content
+  width at 320px; multi-column rows (dashboard cards, theme/locale/auth
+  buttons, qty/price, draft/send) share space via `flex-1`, with the
+  column arithmetic asserted at each width.
+- **Floors**: touch targets ≥ 44px (buttons/inputs/icon buttons),
+  text ≥ 13px.
+- **RTL/LTR**: no physical direction utilities (`ml-`, `left-`,
+  `text-left`, …) anywhere in `app/`+`src/`; ar/en key parity (≥ 80
+  keys); Arabic is the default locale; `I18nManager.forceRTL(locale ===
+  "ar")`; locale/theme restored before first render; the restart
+  requirement is stated in both languages; language toggle is text-only
+  (العربية / English), never an icon.
+- **Light/dark contrast**: every text/background token pair the UI
+  renders meets WCAG AA 4.5:1 in **both** themes (brand tokens parsed
+  from `tailwind.config.js`), and every light surface/text token carries
+  a `dark:` counterpart. This gate caught real bugs when added: white
+  text on `brand-dark` was 1.86:1 (now `neutral-950`, 10.6:1), red-600
+  error text on dark was 4.10:1 (now `dark:text-red-400`), and the
+  storage footer was 2.42:1.
+- **Fonts**: bundled Noto Kufi Arabic files exist and are wired in
+  `app.json`; no webfont anywhere.
+
+## Maestro flows — `.maestro/`
+
+Selectors are `testID`s (stable across languages), never visible text,
+except where the text itself is the assertion (Arabic tab labels after
+an RTL restart). `scripts/maestro.test.mjs` gates the flows in CI
+without an emulator: structure, `appId` matching `app.json`, known
+commands only, and every `id:` resolving to a real
+`testID`/`tabBarButtonTestID` in the app (exact, or `prefix-.*` over a
+templated testID like `invoice-card-${invoice.id}`).
+
+| Flow | Covers | Needs |
+|---|---|---|
+| `smoke.yaml` | Cold open (clearState), every tab renders, signed-out auth form | Dev build |
+| `auth-signin.yaml` | Sign-in form → signed-in state (idempotent if already in) | `--env EMAIL=… --env PASSWORD=…`, reachable API, existing account |
+| `invoice-offline-sync.yaml` | Airplane mode on → client + invoice created/sent offline with provisional number → airplane off → sync | **Android** device/emulator (`setAirplaneMode`); signed-in + API for the server-number assertion to bite (optional signed-out) |
+| `rtl-arabic.yaml` | Switch to Arabic, restart, Arabic UI asserted, restore English + restart | Dev build |
+| `notifications.yaml` | Inbox from the bell, mark-all-read, preference toggle off/on | Dev build (works signed out) |
+
+Run them:
+
+```bash
+# 1. Dev build on a device/emulator (Expo Go cannot run the native
+#    modules: MMKV, expo-sqlite, notifications).
+pnpm --filter @sahlkit/mobile exec expo run:android   # or run:ios
+# 2. API for the auth/sync flows (optional for smoke/rtl/notifications):
+pnpm dev:api
+# 3. Flows:
+pnpm maestro                                   # everything in config.yaml
+maestro test .maestro/smoke.yaml               # one flow
+maestro test .maestro/auth-signin.yaml --env EMAIL=test@example.com --env PASSWORD='…'
+```
+
+Maestro itself: <https://maestro.mobile.dev> (`curl -Ls
+"https://get.maestro.mobile.dev" | bash`). It is **not** a CI job: an
+emulator boot + native build per push is slow and flaky, and iOS E2E on
+EAS is paid. The commented-out optional job in `ci.yml` shows the
+`workflow_dispatch` + Android-emulator wiring if that trade-off changes.
+What CI gates instead is that the flows are structurally valid and every
+selector still exists — a renamed testID fails CI, not a manual run.
+
+### testID conventions
+
+- Screens: `screen-bookings`, `screen-new-booking`, `screen-invoices`,
+  `screen-settings`, `screen-notifications`; tabs: `tab-*`.
+- Actions/inputs: kebab-case of the control (`sync-now`, `add-client`,
+  `create-and-send`, `auth-email`, `locale-ar`, `theme-dark`,
+  `mark-all-read`, `notifications-button`).
+- Per-entity: `invoice-card-${id}`, `invoice-send-${id}`,
+  `invoice-local-note-${id}`, `booking-cancel-${id}`,
+  `client-option-${id}`, `slot-option-${id}`, `notification-${id}`,
+  `pref-${category}-${channel}`, line fields `line-description-${i}` /
+  `line-qty-${i}` / `line-price-${i}`.
+- `Button`/`Card` accept a `testID` prop; don't add raw `Pressable`s
+  without one if a flow might need them.
+
+## Smoke — `scripts/smoke.mjs`
+
+```bash
+pnpm smoke            # SKIP (with the fix command) when export/API absent
+pnpm smoke:strict     # SKIPs become failures — CI, or local with API up
+API_URL=https://your-api.example pnpm smoke -- --strict
+```
+
+Checks: app identity (`android.package` == `ios.bundleIdentifier` ==
+Maestro `appId`), all five flows present, Expo export output
+(`apps/mobile/dist`: `metadata.json` + a real JS/Hermes bundle) when
+present, and `GET $API_URL/health` (default `http://localhost:8787`)
+returning `200 { ok: true }` plus unauthenticated `/rpc/*` **not**
+returning 200 (fail-closed proof). A stopped API is a SKIP locally —
+the app is local-first — and a failure only in strict mode.
+
+## What is NOT covered here (honest limits)
+
+- No emulator/device run is part of CI; Maestro flows are validated
+  structurally in CI and must be run on a device before a release.
+- Push notifications need a physical device + EAS project id; the inbox
+  and preferences are covered, delivery is not.
+- Screen compatibility is a static/token gate, not visual regression:
+  it cannot catch a misaligned icon or an ugly wrap. Check 320px +
+  Arabic + dark on a real phone (the flows' screenshots help).

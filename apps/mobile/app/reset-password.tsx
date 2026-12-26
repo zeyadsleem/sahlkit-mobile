@@ -105,7 +105,7 @@ export default function ResetPasswordScreen() {
                   </View>
                   {field.state.meta.isTouched &&
                   field.state.meta.errors.length > 0 ? (
-                    <AppText className="mt-1 text-sm text-red-600">
+                    <AppText className="mt-1 text-sm text-red-600 dark:text-red-400">
                       {String(field.state.meta.errors[0]?.message ?? "")}
                     </AppText>
                   ) : null}
@@ -113,7 +113,7 @@ export default function ResetPasswordScreen() {
               )}
             </form.Field>
             {error ? (
-              <AppText className="text-sm text-red-600">{error}</AppText>
+              <AppText className="text-sm text-red-600 dark:text-red-400">{error}</AppText>
             ) : null}
             <form.Subscribe
               selector={(s) => [s.canSubmit, s.isSubmitting] as const}

@@ -38,6 +38,7 @@ export default function NewBookingScreen() {
 
   return (
     <ScrollView
+      testID="screen-new-booking"
       className="flex-1 bg-neutral-50 dark:bg-neutral-950"
       contentContainerClassName="gap-4 px-4 pt-4 pb-10"
       refreshControl={
@@ -56,6 +57,8 @@ export default function NewBookingScreen() {
               {t("title")}
             </AppText>
             <TextInput
+              testID="booking-title-input"
+              accessibilityLabel={t("title")}
               value={field.state.value}
               onChangeText={field.handleChange}
               onBlur={field.handleBlur}
@@ -63,7 +66,7 @@ export default function NewBookingScreen() {
               className="min-h-[48px] rounded-xl border border-neutral-300 bg-white px-3 py-3 text-base text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-50"
             />
             {field.state.meta.isTouched && field.state.meta.errors.length > 0 ? (
-              <AppText className="mt-1 text-sm text-red-600">
+              <AppText className="mt-1 text-sm text-red-600 dark:text-red-400">
                 {String(field.state.meta.errors[0]?.message ?? "")}
               </AppText>
             ) : null}
@@ -114,6 +117,7 @@ export default function NewBookingScreen() {
                 const selected = field.state.value === slot.id;
                 return (
                   <Pressable
+                    testID={`slot-option-${slot.id}`}
                     key={slot.id}
                     accessibilityRole="radio"
                     accessibilityState={{ selected, disabled: left === 0 }}
@@ -140,7 +144,7 @@ export default function NewBookingScreen() {
               })
             )}
             {field.state.meta.isTouched && field.state.meta.errors.length > 0 ? (
-              <AppText className="mt-1 text-sm text-red-600">
+              <AppText className="mt-1 text-sm text-red-600 dark:text-red-400">
                 {String(field.state.meta.errors[0]?.message ?? "")}
               </AppText>
             ) : null}
@@ -149,12 +153,13 @@ export default function NewBookingScreen() {
       </form.Field>
 
       {create.isError ? (
-        <AppText className="text-sm text-red-600">{t("authFailed")}</AppText>
+        <AppText className="text-sm text-red-600 dark:text-red-400">{t("authFailed")}</AppText>
       ) : null}
 
       <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
         {([canSubmit, isSubmitting]) => (
           <Button
+            testID="booking-create"
             label={t("create")}
             disabled={!canSubmit}
             loading={isSubmitting || create.isPending}
