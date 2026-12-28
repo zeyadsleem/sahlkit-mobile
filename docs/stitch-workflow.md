@@ -14,6 +14,14 @@ Generate every screen in Arabic RTL + English LTR, dark + light, and
 every state (loading/empty/error/no-results/conflict/success). The
 language toggle is text-only (العربية / English), never an icon.
 
+UI UX Pro Max runs before AND after design (Zeyad, 2026-12-28):
+generate the proposed design system (`--design-system --rtl
+--persist`, Master + overrides) from the PRD/flows and feed it to
+Stitch, then critically review the Stitch screens/DESIGN.md and the
+implemented screenshots against it and the skill checklist, recording
+accept/reject decisions. Full method and conflict rules:
+docs/ui-ux-pro-max.md.
+
 ## The pipeline
 
 1. **Pull**: export for agent through the Stitch MCP server

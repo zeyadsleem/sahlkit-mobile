@@ -52,7 +52,10 @@ pnpm stitch:translate path/to/DESIGN.md
 
 Pipeline (MCP pull in batches of 16 → translate → extract project
 components → visual gate on device/emulator; Figma optional):
-[docs/stitch-workflow.md](docs/stitch-workflow.md). Floors vs ceilings:
+[docs/stitch-workflow.md](docs/stitch-workflow.md). UI UX Pro Max runs
+before design (proposed design system into Stitch) and after it
+(critical review of screens and implementation):
+[docs/ui-ux-pro-max.md](docs/ui-ux-pro-max.md). Floors vs ceilings:
 [docs/identity.md](docs/identity.md).
 
 ## Run it
