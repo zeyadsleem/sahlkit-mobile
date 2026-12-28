@@ -1,9 +1,11 @@
 import { useFonts } from "expo-font";
 
 /**
- * Bundled Arabic font (Noto Kufi Arabic, OFL — see assets/fonts/LICENSE).
- * Local files only: no Google Fonts, no network fetch, no layout shift
- * from a late webfont. ~180KB per weight, 4 weights.
+ * Bundled Arabic font — neutral default (Noto Kufi Arabic, OFL — see
+ * assets/fonts/LICENSE), not a template law: if a project's Stitch
+ * DESIGN.md names another family, bundle its TTFs here and in app.json
+ * (docs/stitch-workflow.md). Local files only: no webfont, no network
+ * fetch, no layout shift. ~180KB per weight, 4 weights.
  * AppText (components/ui) picks the family by weight class.
  */
 export const FONT_FAMILY = {

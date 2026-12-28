@@ -25,7 +25,7 @@
     "optimize:assets": "node scripts/optimize-assets.mjs",
     "check:assets": "node scripts/check-assets.mjs",
     "check:perf": "node scripts/check-perf.mjs",
-    "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs scripts/screen-compat.test.mjs scripts/maestro.test.mjs",
+    "test": "pnpm -r --if-present test && node --test scripts/assets.test.mjs scripts/screen-compat.test.mjs scripts/maestro.test.mjs scripts/stitch-translate.test.mjs",
     "test:acceptance": "pnpm --filter @sahlkit/sync-core exec vitest run test/acceptance.test.ts",
     "test:screens": "node --test scripts/screen-compat.test.mjs",
     "test:maestro-flows": "node --test scripts/maestro.test.mjs",
@@ -35,7 +35,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "check:arch": "depcruise --config .dependency-cruiser.cjs apps/api/src apps/mobile/app apps/mobile/src packages/contract/src packages/core/src packages/sync-core/src",
     "prepare": "node scripts/generate-fonts.mjs && (lefthook install || true)",
-    "generate:fonts": "node scripts/generate-fonts.mjs"
+    "generate:fonts": "node scripts/generate-fonts.mjs",
+    "stitch:translate": "node scripts/stitch-translate.mjs"
   },
   "version": "0.1.0",
   "license": "MIT"

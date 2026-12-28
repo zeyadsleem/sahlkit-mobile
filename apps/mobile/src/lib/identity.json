@@ -1,8 +1,38 @@
 {
+	"source": "default-neutral",
 	"preset": "sahl",
 	"primary": "#0f766e",
 	"primaryDark": "#2dd4bf",
+	"colors": {
+		"shared": {},
+		"light": {
+			"primary": "#0f766e"
+		},
+		"dark": {
+			"primary": "#2dd4bf"
+		}
+	},
 	"radius": 16,
+	"radiusCard": 16,
+	"radiusControl": 12,
+	"rounded": {
+		"DEFAULT": "16px",
+		"md": "12px",
+		"lg": "16px",
+		"full": "9999px"
+	},
 	"spacing": 4,
-	"font": "NotoKufiArabic"
+	"spacingScale": {
+		"base": 4,
+		"sm": 8,
+		"md": 16,
+		"lg": 24
+	},
+	"font": "NotoKufiArabic",
+	"fonts": {
+		"display": "NotoKufiArabic",
+		"body": "NotoKufiArabic",
+		"mono": null
+	},
+	"typography": {}
 }

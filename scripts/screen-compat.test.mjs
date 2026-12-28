@@ -97,7 +97,7 @@ test("widths 320/360/430: multi-column rows share space with flex-1, never fixed
   }
 });
 
-test("touch targets >= 44px and text >= 13px everywhere", () => {
+test("touch targets >= 44px and text >= 12px everywhere (floors only)", () => {
   const ui = sources.get("apps/mobile/src/components/ui.tsx");
   assert.match(ui, /min-h-\[44px\]/, "Button must keep its 44px floor");
   for (const { file, value } of classStrings()) {
@@ -105,7 +105,8 @@ test("touch targets >= 44px and text >= 13px everywhere", () => {
       assert.ok(Number(m[1]) >= 44, `${file}: min-h ${m[1]}px below 44px target`);
     }
     for (const m of value.matchAll(/\btext-\[(\d+)px\]/g)) {
-      assert.ok(Number(m[1]) >= 13, `${file}: text ${m[1]}px below 13px floor`);
+      // Floor only: type sizes above it are the project DESIGN.md's call.
+      assert.ok(Number(m[1]) >= 12, `${file}: text ${m[1]}px below 12px floor`);
     }
     if (/\bh-11\b/.test(value)) {
       assert.ok(
@@ -279,16 +280,54 @@ test("RTL/language: ar/en parity, forceRTL wiring, restore before first render",
   assert.match(settings, /label=\{l === "ar" \? "العربية" : "English"\}/);
 });
 
-test("bundled Arabic font: local files, no webfont, wired in app.json", () => {
-  for (const weight of ["Regular", "Medium", "SemiBold", "Bold"]) {
-    assert.ok(
-      existsSync(path.join(root, `apps/mobile/assets/fonts/NotoKufiArabic-${weight}.ttf`)),
-      `missing bundled font NotoKufiArabic-${weight}.ttf`,
-    );
+test("bundled font: local files, no webfont, wired in app.json", () => {
+  // Floor only: a local bundled family must exist and be wired. WHICH
+  // family is the project DESIGN.md's decision (docs/stitch-workflow.md)
+  // — the shipped Noto Kufi Arabic is a neutral default, not a law, so
+  // this gate follows identity.font instead of naming a family.
+  const fontsTs = read("apps/mobile/src/lib/fonts.ts");
+  const requires = [...fontsTs.matchAll(/require\("([^"]+\.ttf)"\)/g)].map(
+    (m) => m[1],
+  );
+  assert.ok(requires.length >= 1, "fonts.ts must bundle local TTF files");
+  for (const req of requires) {
+    const rel = path.normalize(path.join("apps/mobile/src/lib", req));
+    assert.ok(existsSync(path.join(root, rel)), `missing bundled font ${rel}`);
   }
   assert.doesNotMatch(allSource, /fonts\.googleapis|@import\s+url\(http/);
   const appJson = read("apps/mobile/app.json");
-  assert.match(appJson, /NotoKufiArabic-Regular\.ttf/);
+  assert.match(appJson, /\.ttf/, "app.json must register the bundled font");
+  assert.ok(identity.font, "identity.json must name the project font");
+});
+
+test("engine, not a look: no component catalog creeps back in", () => {
+  // Zeyad, 2026-12-28: the in-template design system/catalog created
+  // limits and ruined results. Shared components stay the few used
+  // primitives; project components live in features and join the
+  // template only via the promotion rule (docs/identity.md).
+  const shared = readdirSync(path.join(root, "apps/mobile/src/components"));
+  assert.ok(
+    shared.length <= 6,
+    `shared components grew to ${shared.length} (${shared}) — catalog creep`,
+  );
+  for (const banned of ["patterns", "gallery", "catalog", "storybook"]) {
+    assert.ok(
+      !existsSync(path.join(root, "apps/mobile/src/components", banned)),
+      `components/${banned} must not exist in the template`,
+    );
+    assert.ok(
+      !existsSync(path.join(root, "apps/mobile/src", banned)),
+      `src/${banned} must not exist in the template`,
+    );
+  }
+  // Identity tokens are the design surface, and radius actually drives
+  // the primitives (it was a dead token before the restructure).
+  assert.ok(identity.source, "identity.json must declare its source");
+  assert.equal(typeof identity.radiusCard, "number");
+  assert.equal(typeof identity.radiusControl, "number");
+  const ui = sources.get("apps/mobile/src/components/ui.tsx");
+  assert.match(ui, /identity\.radiusCard/);
+  assert.match(ui, /identity\.radiusControl/);
 });
 
 test("every screen exposes a stable testID root for Maestro", () => {

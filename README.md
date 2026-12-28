@@ -11,7 +11,7 @@ Expo full-stack template: local-first mobile app + its own backend, Arabic/Engli
 | Lists/animation/icons | FlashList v2, Reanimated 4, Lucide |
 | Server state / forms | TanStack Query + TanStack Form (Zod validators) |
 | Local-first | expo-sqlite + Drizzle schema + MMKV (settings) + SecureStore (secrets) + outbox sync |
-| Fonts | Bundled Noto Kufi Arabic (OFL, local files, no Google Fonts) via expo-font |
+| Fonts | Bundled local TTFs via expo-font (neutral default Noto Kufi Arabic, OFL; a project's design may name another family — no webfonts) |
 | Contract | oRPC + Zod shared package — no ad-hoc fetch |
 | Backend | Hono + oRPC + Drizzle + D1 on Cloudflare Workers (**wrangler by default**) |
 | Auth | Better Auth + `@better-auth/expo`, RBAC enforced in the API |
@@ -32,6 +32,28 @@ packages/sync-core  platform-agnostic outbox engine + local invoice/inbox stores
 ```
 
 Architecture rules and boundaries: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Design: the template is an engine, not a look
+
+Design authority is each project's Stitch design (`DESIGN.md` + exported
+screens), not a catalog inside this template. Shared components are only
+the few used primitives; project components live in
+`src/features/*/components` and join the template only after succeeding
+in a real project and being approved on a real phone. The shipped
+identity (`apps/mobile/src/lib/identity.json`) is a neutral starting
+point and the 8 presets are optional examples.
+
+```bash
+pnpm stitch:translate path/to/DESIGN.md
+# regenerates identity.json whole (colors light+dark, fonts, type,
+# radius, spacing) + docs/design/stitch-tokens.json naming fallbacks
+# and anything unrecognized
+```
+
+Pipeline (MCP pull in batches of 16 → translate → extract project
+components → visual gate on device/emulator; Figma optional):
+[docs/stitch-workflow.md](docs/stitch-workflow.md). Floors vs ceilings:
+[docs/identity.md](docs/identity.md).
 
 ## Run it
 

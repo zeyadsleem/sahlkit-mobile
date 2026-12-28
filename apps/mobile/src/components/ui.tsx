@@ -16,9 +16,15 @@ import { cn } from "@/lib/cn";
 import { fontFamilyForClass } from "@/lib/fonts";
 
 /**
- * App text: bundled Arabic font (Noto Kufi Arabic) on every string,
- * family chosen by the font-weight utility in className. Use this
- * instead of RN Text everywhere so Arabic never falls back to a
+ * Shared primitives only — the template is an engine, not a look
+ * (docs/identity.md). Project components come from the project's Stitch
+ * design; a component joins this file only after succeeding in a real
+ * project and Zeyad approving it on his phone (promotion rule).
+ *
+ * App text: bundled Arabic font (neutral default; a project's DESIGN.md
+ * may name another family — see docs/stitch-workflow.md) on every
+ * string, family chosen by the font-weight utility in className. Use
+ * this instead of RN Text everywhere so Arabic never falls back to a
  * mismatched system font.
  */
 export function AppText({ className, style, ...props }: TextProps) {
@@ -43,8 +49,11 @@ export function Card({
   return (
     <View
       {...(testID ? { testID } : {})}
+      // Corner radius is a design token (identity.json from the
+      // project's DESIGN.md), never a hardcoded template look.
+      style={{ borderRadius: identity.radiusCard }}
       className={cn(
-        "rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900",
+        "border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900",
         className,
       )}
     >
@@ -89,9 +98,10 @@ export function Button({
         onPressOut={() => {
           scale.value = withSpring(1);
         }}
+        style={{ borderRadius: identity.radiusControl }}
         className={cn(
           // min-h 44px: minimum comfortable touch target (WCAG / HIG).
-          "min-h-[44px] flex-row items-center justify-center gap-2 rounded-xl px-4 py-3",
+          "min-h-[44px] flex-row items-center justify-center gap-2 px-4 py-3",
           variant === "primary" && "bg-brand dark:bg-brand-dark",
           variant === "ghost" &&
             "border border-neutral-300 dark:border-neutral-700",
