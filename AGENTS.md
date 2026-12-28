@@ -1,30 +1,43 @@
-# AGENTS.md — SahlKit Mobile
+# SahlKit Mobile — floors, not ceilings
 
-Rules for agents working in this template (inherited from the workspace AGENTS.md):
+Principle (Zeyad, 2026-12-28): rules prevent harm, lying, or breakage only.
+Taste and creative choices belong to the project; the rest is suggestion.
 
-- **Ready libraries only, actually imported.** A dependency in package.json that nothing imports does not count; delete hand-rolled equivalents.
-- **No service requiring manual signup/keys in the core.** Optional integrations (push/EAS, Alchemy, payments) degrade to a declared mode, never block startup. Deploy default is wrangler; Alchemy is optional and documented (docs/ARCHITECTURE.md) for infrastructure-as-code where it pays off — no Alchemy dependency, never a requirement to run/rebuild.
-- **Architecture**: backend onion (domain pure → services → infra → adapters), frontend feature architecture (pages compose features). `pnpm check:arch` must stay green.
-- **Effect TS is essential/core in server services** (typed errors, bounded retry, structured logging; `apps/api/src/services/effect-sync.ts` is the reference) — every new or rebuilt API service goes through Effect. Server only: Zod/oRPC at wire boundaries; never import effect from mobile/sync-core/contract/core (bundle guard in CI). Only the `effect` core package is installed; adding any `@effect/*` package needs the audit test in docs/EFFECT.md (replaces a library or unlocks a capability, imported in the same change). Retry only idempotent/read programs; sends that can duplicate get timeout, not retry.
-- **Money/time/search rules live in `@sahlkit/core`** (pure, shared device+server): integer minor units, basis points, milli-quantities, owner-timezone day/month keys (never UTC slices), Arabic search normalization. Server recomputes totals from lines; invoice numbering is an atomic counter (local provisional, server final gapless); payments/reminder claims are unique-constraint claims with guards inside SQL on both sides. Local payments carry `pending | accepted | rejected`; `paid_minor = server_paid_minor + SUM(pending)` always (rejected rows retained, counted nowhere, incl. month income) — recompute on every verdict/pull/discard/purge, never `MAX(paid_minor, …)`. Invoice list is cursor-paginated over `invoices_owner_created_idx`.
-- **Concurrency designed in, not audited later**: guards inside single SQL statements, conditional versioned transitions, idempotency keys claimed before acting, atomic counters, bounded retries with backoff+jitter, auth fail-closed, no business data in memory/localStorage, no UI success before server confirmation. Two-simultaneous-request tests are a release gate — report numbers.
-- **RTL**: Arabic-first; direction flips need app restart (I18nManager) and the UI must say so. Logical layout, no hardcoded left/right assumptions.
-- **Secrets**: never in the mobile bundle, never in MMKV; SecureStore on device, `.dev.vars`/wrangler secrets on the server. `.env.example` documents names only.
-- **Honesty**: demo data is labeled demo; limits (Expo Go vs dev build, EAS paid tiers, D1 no RLS) are documented, not hidden. Verify before claiming done: `pnpm check` + a live API smoke.
-- **Fail-closed defaults**: shipped config must never open unauthenticated access (production + `ALLOW_DEV_USER=false` in wrangler.toml; dev user only behind development + explicit opt-in + localhost, as member). Any new dev bypass needs the same triple gate and an HTTP-level test.
-- **Account isolation**: local rows carry `owner_id`; sign-out/switch/expiry wipe the previous owner's synced data and unregister push, but **unsynced outbox ops are retained in-namespace for 30 days** (invisible/unclaimable by others, restored on same-account return, purged only after the deadline) — a wipe must never lose an unconfirmed write. Never list/claim/sync another owner's rows.
-- **Ops contract**: `/health/live` (no DB) ≠ `/health/ready` (DB + schema); auth+RPC rate limits durable in D1 (never in-memory); request-ids validated before echo/log; contract-version window answers 426 outside it (docs/RELEASE.md).
-- **Outbox never dies**: transient failures requeue with capped backoff + recorded error + manual retry; terminal `failed` is legacy-only, discard is an explicit user action.
-- **Atomic server writes**: multi-write ops are one D1 batch; derive cross-statement values in SQL (claim stamps/tokens, json_object), never read-then-write in JS.
-- **UX states are part of done**: loading/empty/error, pull-to-refresh, sync on reconnect, theme/locale/RTL restored before first render, bundled Arabic font, 44px touch targets, separate sign-in/sign-up/forgot modes.
-- **Images auto-optimize, never reject the source** (docs/assets.md): originals go in `apps/mobile/assets-src/images/` (any size), `pnpm optimize:assets` (sharp) generates ≤200KB WebP variants in `assets/images/`, render only via `AppImage` (expo-image, required aspectRatio, memory-disk cache, recyclingKey in FlashList). `pnpm check:assets` gates output only (bundled/exported >200KB, inline base64 >8KB; icon/splash PNG exempt to 2MB).
-- **The template is an engine, not a look (Zeyad, 2026-12-28)**: design authority is each project's Stitch `DESIGN.md` + exported screens; the template provides engineering, the translator (`pnpm stitch:translate <DESIGN.md>` → `apps/mobile/src/lib/identity.json` whole + named-unrecognized report), and floor gates only (touch ≥44px, contrast AA light+dark, RTL logical, i18n ar/en, text ≥12px, loading/empty/error). No design-system catalog, patterns, or gallery in the template; shared components stay the few used primitives, project components live in `src/features/*/components`. The shipped identity and the 8 presets are a neutral starting point / optional examples, never law — no locked font/colors/radius/type scale. Promotion rule: a component joins the template only after succeeding in a real project and Zeyad approving it on his phone. Pipeline: docs/stitch-workflow.md (MCP pull batches of 16 → translate → extract project components → visual gate on device/emulator; Figma optional, not the main route). Language toggle text-only, never an icon.
-- **Performance (speed-engineer, essential 2026-12-26)**: profile in
-  docs/performance.md (tier S default); FK + user_id/owner_id lead an
-  index on every table, every list SELECT carries a LIMIT (change feed
-  cursor 500), no awaited SELECT in a loop (claim writes exempt), images
-  via asset pipeline, TanStack Query staleTime per data class (money
-  never cached), loading/empty/error part of done. `pnpm check:perf`
-  is a CI gate; exceptions need `// perf-allow: <reason>`.
-- **UI UX Pro Max before AND after design (Zeyad, 2026-12-28, mandatory twice)**: (1) before Stitch, generate the proposed design system with `--design-system --rtl --persist` (Master + page overrides) from the PRD/flows and feed it to Stitch with the assets; (2) after Stitch, critically review screens + DESIGN.md against that system and the skill checklist (contrast, touch, states, anti-patterns, RTL, responsive), recording numbered differences and accept/reject decisions, then review again after implementation on device/emulator screenshots with the floor gates before delivery. The skill is design guidance, never authority: project identity, Stitch DESIGN.md and Zeyad's rules (bundled local TTF fonts, Lucide only, text-only العربية/English toggle, one-language brand) win every conflict. Pinned reference, not vendored, no global install. Full method: docs/ui-ux-pro-max.md.
-- **Unslop checklist (gokhan @gkurttech, Zeyad 2026-12-28)**: no colored left card/alert borders, no nested modals, whole-row click instead of small View buttons, plus delete surplus text/badges, plain copy, no layout shift, one unified skeleton. Full list with existing-vs-new marks: docs/ui-ux-pro-max.md.
+## Floors (mandatory)
+- Ready libraries, actually imported; delete hand-rolled equivalents.
+  No manual-signup service in the core; optional adapters degrade declared.
+- Modular monolith, one deploy: feature modules import only via public
+  `index.ts`; API service modules meet only in the router (docs/
+  architecture.md). `pnpm check:arch` green. No microservices by default. Effect core in server services only,
+  never in the mobile bundle (docs/EFFECT.md).
+- Security: fail closed (dev user only behind development + opt-in +
+  localhost), secrets in SecureStore/server secrets only, account
+  isolation by owner_id, sign-out wipes synced data but keeps unsynced
+  outbox 30 days in-namespace. Rate limits durable, never in-memory.
+- Concurrency: guards inside SQL, conditional versioned transitions,
+  idempotency claimed before acting, atomic counters/numbering, bounded
+  retry with backoff, outbox requeues transient failures. No UI success
+  before server confirmation. Two-simultaneous-request tests, with numbers.
+- Money/time in `@sahlkit/core`: integer minor units, owner-timezone keys,
+  server recomputes totals; paid = server_paid + SUM(pending).
+- Honesty: demo labeled demo, platform limits documented, not hidden.
+- Arabic/English complete, RTL logical layout (direction flip needs
+  restart; say so in UI), bundled local fonts, text-only language toggle.
+- UI floors only: contrast AA light+dark, touch ≥44px, text ≥12px,
+  loading/empty/error states, zero overflow at 320/360/430.
+- Verify before "done": `pnpm check` + tests + live API smoke + device/
+  emulator screenshots. No cutover without Zeyad's phone approval.
+
+## Design workflow (short)
+PRD + flows → UI UX Pro Max before design (`--rtl`, saved; docs/
+ui-ux-pro-max.md) → assets (mobile/desktop separate) → Stitch all pages/
+states ar+en light+dark → DESIGN.md verbatim in repo, exported code as
+base, `pnpm stitch:translate` to identity.json → UI UX Pro Max after
+design + unslop checklist on screenshots → implement. Project DESIGN.md
+wins every conflict. Template = engine, not a look; shared components
+stay the few used primitives.
+
+## Suggestions (not rules)
+Identity presets, radius/type scale above floors, animation, component
+promotion after real-project success + phone approval, image pipeline
+defaults (docs/assets.md), performance tiers (docs/performance.md).

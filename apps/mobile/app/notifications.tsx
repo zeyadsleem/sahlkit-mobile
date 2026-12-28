@@ -12,7 +12,7 @@ import {
   useNotificationPrefs,
   useNotifications,
   useSetNotificationPref,
-} from "@/features/notifications/hooks";
+} from "@/features/notifications";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 

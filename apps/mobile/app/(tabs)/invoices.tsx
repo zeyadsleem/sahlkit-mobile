@@ -12,7 +12,7 @@ import { Bell, ReceiptText } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, RefreshControl, TextInput, View } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
-import { InvoiceCard } from "@/features/invoices/components/InvoiceCard";
+import { InvoiceCard } from "@/features/invoices";
 import { identity } from "@/lib/identity";
 import {
   useAddClient,
@@ -21,8 +21,8 @@ import {
   useInvoiceDashboard,
   useInvoices,
   useUnreadNotifications,
-} from "@/features/invoices/hooks";
-import { useSync } from "@/features/bookings/hooks";
+} from "@/features/invoices";
+import { useSync } from "@/features/bookings";
 import { cn } from "@/lib/cn";
 import { FONT_FAMILY } from "@/lib/fonts";
 import { getLocale, t } from "@/lib/i18n";

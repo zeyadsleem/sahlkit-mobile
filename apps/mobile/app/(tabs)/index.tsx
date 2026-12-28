@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
-import { BookingCard } from "@/features/bookings/components/BookingCard";
+import { BookingCard } from "@/features/bookings";
 import {
   useBookings,
   useCancelBooking,
@@ -19,7 +19,7 @@ import {
   useRetryOutbox,
   useSlots,
   useSync,
-} from "@/features/bookings/hooks";
+} from "@/features/bookings";
 import { t } from "@/lib/i18n";
 
 /** Page: thin composition over the bookings feature. */

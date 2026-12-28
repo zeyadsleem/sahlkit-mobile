@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { z } from "zod";
 import { AppText, Button, Card } from "@/components/ui";
-import { useCreateBooking, useSlots, useSync } from "@/features/bookings/hooks";
+import { useCreateBooking, useSlots, useSync } from "@/features/bookings";
 import { cn } from "@/lib/cn";
 import { FONT_FAMILY } from "@/lib/fonts";
 import { t } from "@/lib/i18n";
